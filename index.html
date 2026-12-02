@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CoBrowser — Live Teacher & Student Co-Browsing Workspace</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        /* Smooth custom scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+
+        /* Animated live cursor indicator */
+        @keyframes pulseDot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.65; }
+        }
+        .live-dot {
+            animation: pulseDot 1.8s infinite ease-in-out;
+        }
+
+        /* Crisp grid paper pattern for Whiteboard */
+        .whiteboard-grid {
+            background-color: #ffffff;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- ==================== 1. LOBBY / CONNECT SCREEN ==================== -->
+    <div id="lobby-view" class="flex-grow flex items-center justify-center p-4 bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/50 overflow-y-auto">
+        <div class="max-w-lg w-full bg-white rounded-3xl shadow-xl border border-slate-200/80 overflow-hidden">
+            <!-- Top Brand Header -->
+            <div class="px-8 pt-8 pb-6 text-center border-b border-slate-100">
+                <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white text-2xl shadow-md shadow-blue-600/20 mb-4">
+                    <i class="fa-solid fa-window-restore"></i>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                    Co<span class="text-blue-600">Browser</span>
+                </h1>
+                <p class="text-sm text-slate-500 mt-1.5">
+                    Lightweight shared browser, interactive whiteboard & live study room for teachers and students.
+                </p>
+            </div>
+
+            <!-- Form Body -->
+            <div class="p-6 sm:p-8 space-y-5">
+                <!-- Role Selection -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">1. Select Your Role</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button type="button" onclick="selectLobbyRole('teacher')" id="role-btn-teacher"
+                                class="p-3.5 rounded-2xl border-2 border-blue-600 bg-blue-50/70 text-left transition flex items-center space-x-3">
+                            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
+                                <i class="fa-solid fa-chalkboard-user text-sm"></i>
+                            </div>
+                            <div>
+                                <div class="text-sm font-bold text-slate-900">Teacher</div>
+                                <div class="text-[11px] text-slate-500">Lead & control tabs</div>
+                            </div>
+                        </button>
+
+                        <button type="button" onclick="selectLobbyRole('student')" id="role-btn-student"
+                                class="p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white text-left transition flex items-center space-x-3">
+                            <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
+                                <i class="fa-solid fa-user-graduate text-sm"></i>
+                            </div>
+                            <div>
+                                <div class="text-sm font-bold text-slate-900">Student</div>
+                                <div class="text-[11px] text-slate-500">Follow & collaborate</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display Name -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">2. Your Name</label>
+                    <input type="text" id="lobby-name-input" placeholder="e.g., Ms. Sharma or Aarav"
+                           class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-blue-600">
+                </div>
+
+                <!-- Room Code -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">3. Room Code</label>
+                        <button type="button" onclick="generateRoomCode()" class="text-xs font-semibold text-blue-600 hover:underline">
+                            <i class="fa-solid fa-shuffle mr-1"></i>New Code
+                        </button>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <input type="text" id="lobby-room-input" maxlength="8"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 font-mono text-base font-bold tracking-widest uppercase text-center bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-600">
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1.5">
+                        <i class="fa-solid fa-cloud-bolt text-blue-500 mr-1"></i>Share this Room Code with your students or teacher to sync live across devices & windows!
+                    </p>
+                </div>
+
+                <!-- Launch Button -->
+                <button onclick="enterRoom()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3.5 rounded-2xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center space-x-2 text-sm sm:text-base">
+                    <span>Launch Shared Room</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 2. ACTIVE CO-BROWSING WORKSPACE ==================== -->
+    <div id="workspace-view" class="hidden h-screen flex flex-col bg-slate-100">
+
+        <!-- TOP CHROME: BROWSER TABS & ROOM STATUS -->
+        <header class="bg-slate-900 text-slate-200 px-3 pt-2 flex items-center justify-between gap-2 border-b border-slate-800">
+            <!-- Shared Browser Tabs -->
+            <div class="flex items-center space-x-1.5 overflow-x-auto no-scrollbar flex-grow" id="browser-tabs-bar">
+                <!-- Tabs injected dynamically -->
+            </div>
+
+            <!-- Add Tab Button -->
+            <button onclick="addNewTab()" title="Open New Shared Tab"
+                    class="w-7 h-7 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center flex-shrink-0 transition mb-1">
+                <i class="fa-solid fa-plus text-xs"></i>
+            </button>
+
+            <!-- Room Controls & Participants Pill -->
+            <div class="flex items-center space-x-2 pl-2 pb-1.5 flex-shrink-0">
+                <!-- Sync Mode Toggle (Teacher Follow vs Free Explore) -->
+                <button onclick="toggleFollowSync()" id="sync-lock-btn"
+                        class="px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition flex items-center space-x-1.5"
+                        title="Sync navigation across all participants">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+                    <span id="sync-lock-label" class="hidden sm:inline">Live Sync ON</span>
+                </button>
+
+                <!-- Copy Room Code -->
+                <button onclick="copyRoomCode()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-amber-300 border border-slate-700 flex items-center space-x-1.5 transition" title="Click to copy Room Code">
+                    <i class="fa-solid fa-key text-[10px]"></i>
+                    <span id="header-room-code">ROOM</span>
+                </button>
+
+                <!-- Toggle Side Panel -->
+                <button onclick="toggleSidePanel()" id="toggle-sidebar-btn" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center space-x-1.5 transition">
+                    <i class="fa-solid fa-comments"></i>
+                    <span class="hidden md:inline">Chat & Notes</span>
+                </button>
+
+                <!-- Leave Room -->
+                <button onclick="leaveRoom()" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition" title="Leave Room">
+                    <i class="fa-solid fa-right-from-bracket text-xs"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- SECOND BAR: ADDRESS BAR, QUICK LAUNCHERS & ANNOTATION TOOLS -->
+        <div class="bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2 shadow-2xs z-20">
+            <!-- Navigation Buttons -->
+            <div class="flex items-center space-x-1 text-slate-500">
+                <button onclick="reloadActiveFrame()" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center transition" title="Reload View">
+                    <i class="fa-solid fa-rotate-right text-xs"></i>
+                </button>
+                <button onclick="switchMode('launcher')" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center transition" title="App & Game Launcher Home">
+                    <i class="fa-solid fa-house text-xs"></i>
+                </button>
+            </div>
+
+            <!-- Shared URL Address Bar -->
+            <form onsubmit="handleUrlSubmit(event)" class="flex-grow min-w-[200px] flex items-center bg-slate-100 focus-within:bg-white border border-slate-200 focus-within:border-blue-500 rounded-xl px-3 py-1.5 transition">
+                <i class="fa-solid fa-lock text-emerald-600 text-xs mr-2"></i>
+                <input type="text" id="address-bar-input" placeholder="Paste any website, simulation, or game URL (or search Wikipedia)..."
+                       class="w-full bg-transparent text-xs sm:text-sm text-slate-800 focus:outline-none select-text">
+                <button type="submit" class="ml-2 text-xs font-semibold text-blue-600 hover:text-blue-800 px-2 py-0.5 rounded-md hover:bg-blue-50 transition">
+                    Go
+                </button>
+            </form>
+
+            <!-- Instant Mode Switchers (Web View / Whiteboard / Shared Notes) -->
+            <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-medium">
+                <button onclick="switchMode('web')" id="mode-btn-web" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs transition flex items-center space-x-1">
+                    <i class="fa-solid fa-globe text-blue-600"></i>
+                    <span>Web / Game</span>
+                </button>
+                <button onclick="switchMode('whiteboard')" id="mode-btn-whiteboard" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center space-x-1">
+                    <i class="fa-solid fa-pen-nib text-indigo-600"></i>
+                    <span>Whiteboard</span>
+                </button>
+                <button onclick="switchMode('doc')" id="mode-btn-doc" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center space-x-1">
+                    <i class="fa-solid fa-file-lines text-emerald-600"></i>
+                    <span>Live Doc</span>
+                </button>
+            </div>
+
+            <!-- Screen Pointer / Laser Toggle -->
+            <button onclick="toggleLaserOverlay()" id="laser-btn"
+                    class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-700 text-xs font-medium transition flex items-center space-x-1.5"
+                    title="Draw temporary annotations or point over the live website">
+                <i class="fa-solid fa-wand-magic-sparkles text-rose-500"></i>
+                <span class="hidden lg:inline">Annotate Screen</span>
+            </button>
+        </div>
+
+        <!-- MAIN STAGE: SHARED VIEWPORT + COLLABORATION SIDEBAR -->
+        <div class="flex-grow flex overflow-hidden relative">
+
+            <!-- LEFT / CENTER: SHARED VIEWPORT STAGE -->
+            <div class="flex-grow relative bg-white overflow-hidden flex flex-col">
+
+                <!-- A. APP & EDUCATIONAL GAME LAUNCHER HOME -->
+                <div id="stage-launcher" class="flex-grow overflow-y-auto p-6 sm:p-10 bg-slate-50">
+                    <div class="max-w-4xl mx-auto space-y-8">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Shared Classroom Launchpad</span>
+                                <h2 class="text-2xl font-bold text-slate-900 mt-0.5">Open Anything Together</h2>
+                                <p class="text-xs sm:text-sm text-slate-500 mt-1">Click any interactive simulation, educational game, encyclopedia, or paste a link in the bar above.</p>
+                            </div>
+                            <div class="flex items-center space-x-2 bg-white px-3.5 py-2 rounded-2xl border border-slate-200 shadow-2xs text-xs">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 live-dot"></span>
+                                <span class="font-semibold text-slate-700" id="active-participants-summary">1 Active in Room</span>
+                            </div>
+                        </div>
+
+                        <!-- Curated Embed-Friendly Interactive Sites & Games -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            <button onclick="openSharedUrl('https://phet.colorado.edu/sims/html/build-an-atom/latest/build-an-atom_en.html', 'PhET: Build an Atom')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-atom"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">PhET Science Simulations</div>
+                                <div class="text-xs text-slate-500 mt-1">Interactive Physics & Chemistry lab: Build an Atom live together.</div>
+                            </button>
+
+                            <button onclick="openSharedUrl('https://www.desmos.com/calculator', 'Desmos Graphing Calculator')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-chart-line"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">Desmos Graphing Lab</div>
+                                <div class="text-xs text-slate-500 mt-1">Plot equations, sliders, and geometry functions in real time.</div>
+                            </button>
+
+                            <button onclick="openSharedUrl('https://en.m.wikipedia.org/wiki/Solar_System', 'Wikipedia Encyclopedia')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-slate-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-book-open"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">Wikipedia Live Reader</div>
+                                <div class="text-xs text-slate-500 mt-1">Read, highlight, and annotate encyclopedia articles side by side.</div>
+                            </button>
+
+                            <button onclick="openSharedUrl('https://lichess.org/tv', 'Lichess Live Chess & Puzzles')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-chess-knight"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">Lichess Strategy & Puzzles</div>
+                                <div class="text-xs text-slate-500 mt-1">Analyze chess games and solve tactical puzzles together.</div>
+                            </button>
+
+                            <button onclick="switchMode('whiteboard')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-pen-ruler"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">Shared Sketch Whiteboard</div>
+                                <div class="text-xs text-slate-500 mt-1">Draw diagrams, solve math equations, and brainstorm with live ink.</div>
+                            </button>
+
+                            <button onclick="switchMode('doc')"
+                                    class="p-4 bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition text-left group">
+                                <div class="w-10 h-10 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
+                                    <i class="fa-solid fa-file-pen"></i>
+                                </div>
+                                <div class="font-bold text-sm text-slate-900">Collaborative Study Doc</div>
+                                <div class="text-xs text-slate-500 mt-1">Co-write essays, vocabulary lists, or quiz answers simultaneously.</div>
+                            </button>
+                        </div>
+
+                        <!-- Helpful Notice for Sites that Block Iframes -->
+                        <div class="bg-blue-50/80 border border-blue-200 rounded-2xl p-4 flex items-start space-x-3 text-xs text-blue-900">
+                            <i class="fa-solid fa-circle-info text-blue-600 text-base mt-0.5"></i>
+                            <div>
+                                <span class="font-bold">How CoBrowser Handles External Websites:</span> Most educational apps, simulations, and wikis load directly inside the shared frame. If a site restricts embedding (via X-Frame-Options), CoBrowser provides a one-click <b>Synced External Window</b> button so both teacher and student open it simultaneously while keeping chat & notes docked!
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- B. LIVE EMBEDDED WEB / GAME IFRAME STAGE -->
+                <div id="stage-web" class="hidden flex-grow flex flex-col relative bg-white">
+                    <!-- Fallback / External Companion Banner -->
+                    <div id="iframe-helper-bar" class="bg-slate-50 border-b border-slate-200 px-4 py-1.5 flex items-center justify-between text-xs text-slate-600">
+                        <span class="truncate">Viewing: <strong id="current-frame-label" class="text-slate-900">Website</strong></span>
+                        <div class="flex items-center space-x-3 flex-shrink-0">
+                            <a id="open-external-tab-btn" href="#" target="_blank" rel="noopener noreferrer"
+                               class="text-blue-600 hover:underline font-semibold flex items-center space-x-1">
+                                <span>Site blank? Open in New Tab</span>
+                                <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                            </a>
+                        </div>
+                    </div>
+                    <iframe id="shared-iframe" src="about:blank" class="w-full flex-grow border-0"
+                            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"></iframe>
+                </div>
+
+                <!-- C. INTERACTIVE SHARED WHITEBOARD STAGE -->
+                <div id="stage-whiteboard" class="hidden flex-grow flex flex-col relative whiteboard-grid">
+                    <!-- Floating Whiteboard Toolbar -->
+                    <div class="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur border border-slate-200 shadow-lg rounded-2xl px-3 py-2 flex items-center space-x-2">
+                        <button onclick="setBrushColor('#0f172a')" class="w-6 h-6 rounded-full bg-slate-900 ring-2 ring-offset-1 ring-slate-400" title="Black"></button>
+                        <button onclick="setBrushColor('#2563eb')" class="w-6 h-6 rounded-full bg-blue-600" title="Blue"></button>
+                        <button onclick="setBrushColor('#e11d48')" class="w-6 h-6 rounded-full bg-rose-600" title="Red"></button>
+                        <button onclick="setBrushColor('#059669')" class="w-6 h-6 rounded-full bg-emerald-600" title="Green"></button>
+                        <div class="h-5 w-px bg-slate-200 mx-1"></div>
+                        <button onclick="setBrushSize(3)" class="px-2 py-1 text-xs font-semibold rounded hover:bg-slate-100">Thin</button>
+                        <button onclick="setBrushSize(7)" class="px-2 py-1 text-xs font-semibold rounded hover:bg-slate-100">Thick</button>
+                        <button onclick="setBrushColor('#ffffff', 24)" class="px-2 py-1 text-xs font-semibold text-slate-600 rounded hover:bg-slate-100" title="Eraser">
+                            <i class="fa-solid fa-eraser"></i>
+                        </button>
+                        <div class="h-5 w-px bg-slate-200 mx-1"></div>
+                        <button onclick="clearWhiteboard(true)" class="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                            Clear All
+                        </button>
+                    </div>
+                    <canvas id="whiteboard-canvas" class="w-full h-full cursor-crosshair touch-none"></canvas>
+                </div>
+
+                <!-- D. COLLABORATIVE LIVE DOCUMENT STAGE -->
+                <div id="stage-doc" class="hidden flex-grow flex flex-col bg-slate-50 p-4 sm:p-8 overflow-y-auto">
+                    <div class="max-w-3xl w-full mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 flex-grow flex flex-col overflow-hidden">
+                        <div class="px-6 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                            <div class="flex items-center space-x-2">
+                                <i class="fa-solid fa-file-lines text-emerald-600"></i>
+                                <span class="font-bold text-sm text-slate-800">Shared Class Scratchpad</span>
+                            </div>
+                            <span id="doc-sync-status" class="text-[11px] text-emerald-600 font-medium">
+                                <i class="fa-solid fa-check-circle mr-1"></i>Synced live with room
+                            </span>
+                        </div>
+                        <textarea id="shared-doc-editor" oninput="handleDocInput()"
+                                  placeholder="Type notes, math steps, vocabulary, or answers together here — updates instantly for everyone in the room..."
+                                  class="w-full flex-grow p-6 text-sm sm:text-base text-slate-800 leading-relaxed focus:outline-none resize-none select-text"></textarea>
+                    </div>
+                </div>
+
+                <!-- E. TRANSPARENT SCREEN ANNOTATION / LASER OVERLAY (Works ON TOP of any website!) -->
+                <div id="laser-overlay-container" class="hidden absolute inset-0 z-30 pointer-events-auto">
+                    <div class="absolute top-3 left-1/2 -translate-x-1/2 bg-rose-600 text-white text-xs font-semibold px-4 py-1.5 rounded-full shadow-lg flex items-center space-x-3">
+                        <span><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Screen Annotation Active — Draw directly over the webpage</span>
+                        <button onclick="clearLaserOverlay(true)" class="underline hover:text-rose-200">Clear</button>
+                        <button onclick="toggleLaserOverlay()" class="bg-white/20 hover:bg-white/30 px-2 py-0.5 rounded-full">Done</button>
+                    </div>
+                    <canvas id="laser-canvas" class="w-full h-full cursor-crosshair touch-none"></canvas>
+                </div>
+
+                <!-- LIVE REMOTE CURSOR INDICATOR -->
+                <div id="remote-cursor" class="hidden pointer-events-none absolute z-40 transition-all duration-75 flex items-center space-x-1">
+                    <i class="fa-solid fa-arrow-pointer text-rose-500 text-base drop-shadow"></i>
+                    <span id="remote-cursor-name" class="bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">Partner</span>
+                </div>
+            </div>
+
+            <!-- RIGHT: COLLABORATION SIDEBAR (PARTICIPANTS + LIVE CHAT) -->
+            <aside id="collab-sidebar" class="w-80 bg-white border-l border-slate-200 flex flex-col flex-shrink-0 z-20">
+                <!-- Participants Strip -->
+                <div class="p-3.5 border-b border-slate-200 bg-slate-50/80">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Connected in Room</span>
+                        <span class="text-[11px] font-mono font-bold text-blue-600" id="sidebar-room-badge">#ROOM</span>
+                    </div>
+                    <div id="participants-list" class="flex flex-wrap gap-1.5">
+                        <!-- Participant pills injected dynamically -->
+                    </div>
+                </div>
+
+                <!-- Live Chat Feed -->
+                <div id="chat-messages" class="flex-grow p-3.5 overflow-y-auto space-y-3 bg-white select-text">
+                    <div class="text-center text-[11px] text-slate-400 py-2">
+                        Session started. Share links, reactions, or messages below!
+                    </div>
+                </div>
+
+                <!-- Quick Reaction Bar -->
+                <div class="px-3 pt-2 pb-1 border-t border-slate-100 flex items-center justify-between text-base">
+                    <button onclick="sendQuickReaction('👍')" class="hover:scale-125 transition p-1" title="Thumbs Up">👍</button>
+                    <button onclick="sendQuickReaction('🙋')" class="hover:scale-125 transition p-1" title="Raise Hand">🙋</button>
+                    <button onclick="sendQuickReaction('🎉')" class="hover:scale-125 transition p-1" title="Celebrate">🎉</button>
+                    <button onclick="sendQuickReaction('🤔')" class="hover:scale-125 transition p-1" title="Thinking">🤔</button>
+                    <button onclick="sendQuickReaction('✅')" class="hover:scale-125 transition p-1" title="Done">✅</button>
+                </div>
+
+                <!-- Chat Input Box -->
+                <form onsubmit="handleChatSubmit(event)" class="p-3 pt-1 flex items-center space-x-2">
+                    <input type="text" id="chat-input" placeholder="Message or paste a link..."
+                           class="w-full px-3 py-2 bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-xs focus:outline-none select-text">
+                    <button type="submit" class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center flex-shrink-0 transition">
+                        <i class="fa-solid fa-paper-plane text-xs"></i>
+                    </button>
+                </form>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Subtle Toast Notification -->
+    <div id="toast" class="fixed bottom-4 left-4 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg">
+        Copied!
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore, doc, setDoc, updateDoc, deleteDoc,
+            onSnapshot, collection, addDoc, serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==================== CLOUD SYNC & FALLBACK SETUP ====================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'cobrowser-live-app';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let cloudReady = false;
+
+        async function initCloudSync() {
+            try {
+                if (typeof __firebase_config === 'undefined') return;
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+                cloudReady = Boolean(currentUser && db);
+            } catch (err) {
+                console.warn('Running in local fallback sync mode:', err);
+            }
+        }
+        const cloudInitPromise = initCloudSync();
+
+        // ==================== STATE & REAL-TIME CHANNEL ====================
+        let myRole = 'teacher';
+        let myName = '';
+        let roomCode = '';
+        let clientId = 'user-' + Math.random().toString(36).slice(2, 9);
+        let channel = null; // Local BroadcastChannel fallback
+        let unsubRoom = null;
+        let unsubMembers = null;
+        let unsubEvents = null;
+        let sessionStartTime = Date.now();
+        let liveSyncEnabled = true;
+        let currentStageMode = 'launcher';
+        let laserActive = false;
+        let isApplyingRemote = false;
+
+        let sharedTabs = [
+            { id: 'tab-1', title: 'Launchpad', mode: 'launcher', url: '' }
+        ];
+        let activeTabId = 'tab-1';
+        let participants = new Map();
+
+        // Initialize Lobby with random 6-char room code
+        generateRoomCode();
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            document.getElementById('lobby-room-input').value = code;
+        }
+
+        function selectLobbyRole(role) {
+            myRole = role;
+            const tBtn = document.getElementById('role-btn-teacher');
+            const sBtn = document.getElementById('role-btn-student');
+
+            if (role === 'teacher') {
+                tBtn.className = 'p-3.5 rounded-2xl border-2 border-blue-600 bg-blue-50/70 text-left transition flex items-center space-x-3';
+                sBtn.className = 'p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white text-left transition flex items-center space-x-3';
+            } else {
+                sBtn.className = 'p-3.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50/70 text-left transition flex items-center space-x-3';
+                tBtn.className = 'p-3.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white text-left transition flex items-center space-x-3';
+            }
+        }
+
+        async function enterRoom() {
+            const nameInput = document.getElementById('lobby-name-input').value.trim();
+            const roomInput = document.getElementById('lobby-room-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+            myName = nameInput || (myRole === 'teacher' ? 'Teacher' : 'Student');
+            roomCode = roomInput || 'CLASS1';
+            sessionStartTime = Date.now();
+
+            document.getElementById('lobby-view').classList.add('hidden');
+            document.getElementById('workspace-view').classList.remove('hidden');
+
+            document.getElementById('header-room-code').textContent = roomCode;
+            document.getElementById('sidebar-room-badge').textContent = `#${roomCode}`;
+
+            // Register self in participants immediately
+            participants.set(clientId, { name: myName, role: myRole });
+            renderParticipants();
+            renderTabs();
+            initCanvases();
+
+            // Always connect BroadcastChannel for same-browser instant sync
+            if (channel) channel.close();
+            channel = new BroadcastChannel(`cobrowser_room_${roomCode}`);
+            channel.onmessage = (event) => handleIncomingSync(event.data);
+
+            // Connect Cloud Room Sync across different browser profiles, windows & devices
+            await cloudInitPromise;
+            if (cloudReady && currentUser) {
+                connectCloudRoom();
+            } else {
+                broadcastEvent({ type: 'JOIN', name: myName, role: myRole });
+            }
+
+            appendChatMessage('System', `${myName} (${myRole}) joined room ${roomCode}`, 'system');
+        }
+
+        function connectCloudRoom() {
+            if (!db || !currentUser) return;
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
+            const membersCol = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`);
+            const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
+            const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
+
+            // 1. Register my presence in the cloud room
+            setDoc(myMemberRef, {
+                clientId,
+                name: myName,
+                role: myRole,
+                joinedAt: Date.now()
+            }).catch(err => console.error('Presence write error:', err));
+
+            // Announce join in room chat feed
+            addDoc(eventsCol, {
+                senderId: clientId,
+                senderName: myName,
+                senderRole: 'system',
+                type: 'SYSTEM_NOTICE',
+                text: `${myName} (${myRole}) connected to #${roomCode}`,
+                createdAt: Date.now()
+            }).catch(() => {});
+
+            // 2. Listen to all connected teachers & students in this room
+            unsubMembers = onSnapshot(membersCol, (snapshot) => {
+                participants.clear();
+                participants.set(clientId, { name: myName, role: myRole });
+                snapshot.forEach((docSnap) => {
+                    const data = docSnap.data();
+                    if (data && data.clientId) {
+                        participants.set(data.clientId, { name: data.name, role: data.role });
+                    }
+                });
+                renderParticipants();
+            }, (err) => console.error('Members listener error:', err));
+
+            // 3. Listen to shared room state (tabs, active URL, shared doc)
+            unsubRoom = onSnapshot(roomRef, (docSnap) => {
+                if (!docSnap.exists()) {
+                    // Initialize room state if we are the first person in the room
+                    setDoc(roomRef, {
+                        tabs: sharedTabs,
+                        activeTabId,
+                        docText: document.getElementById('shared-doc-editor').value || '',
+                        updatedBy: clientId,
+                        updatedAt: Date.now()
+                    }).catch(() => {});
+                    return;
+                }
+
+                const state = docSnap.data();
+                if (!state || state.updatedBy === clientId) return;
+
+                isApplyingRemote = true;
+                if (liveSyncEnabled && Array.isArray(state.tabs) && state.tabs.length > 0) {
+                    sharedTabs = state.tabs;
+                    activeTabId = state.activeTabId || sharedTabs[0].id;
+                    renderTabs();
+                    applyTabState(getActiveTab(), false);
+                }
+                if (typeof state.docText === 'string') {
+                    const editor = document.getElementById('shared-doc-editor');
+                    if (editor.value !== state.docText) editor.value = state.docText;
+                }
+                isApplyingRemote = false;
+            }, (err) => console.error('Room state listener error:', err));
+
+            // 4. Listen to live events (chat messages, whiteboard strokes, laser strokes, cursor moves)
+            const seenEventIds = new Set();
+            unsubEvents = onSnapshot(eventsCol, (snapshot) => {
+                const newEvents = [];
+                snapshot.docChanges().forEach((change) => {
+                    if (change.type === 'added' && !seenEventIds.has(change.doc.id)) {
+                        seenEventIds.add(change.doc.id);
+                        const ev = change.doc.data();
+                        if (ev && ev.senderId !== clientId && (ev.createdAt || 0) >= sessionStartTime - 3000) {
+                            newEvents.push(ev);
+                        }
+                    }
+                });
+                newEvents.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                newEvents.forEach(ev => handleIncomingSync(ev));
+            }, (err) => console.error('Events listener error:', err));
+        }
+
+        function leaveRoom() {
+            if (cloudReady && currentUser && roomCode) {
+                const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
+                deleteDoc(myMemberRef).catch(() => {});
+            }
+            if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+            if (unsubMembers) { unsubMembers(); unsubMembers = null; }
+            if (unsubEvents) { unsubEvents(); unsubEvents = null; }
+            if (channel) {
+                broadcastEvent({ type: 'LEAVE', name: myName });
+                channel.close();
+                channel = null;
+            }
+            participants.clear();
+            document.getElementById('workspace-view').classList.add('hidden');
+            document.getElementById('lobby-view').classList.remove('hidden');
+        }
+
+        window.addEventListener('beforeunload', () => {
+            if (cloudReady && currentUser && roomCode) {
+                const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
+                deleteDoc(myMemberRef).catch(() => {});
+            }
+        });
+
+        let lastCursorPush = 0;
+        function broadcastEvent(payload) {
+            const fullPayload = {
+                senderId: clientId,
+                senderName: myName,
+                senderRole: myRole,
+                createdAt: Date.now(),
+                ...payload
+            };
+
+            // Local same-browser sync
+            if (channel) channel.postMessage(fullPayload);
+
+            // Cloud cross-device / cross-window sync
+            if (!cloudReady || !currentUser || !roomCode || isApplyingRemote) return;
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
+            const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
+
+            if (payload.type === 'TAB_UPDATE') {
+                setDoc(roomRef, {
+                    tabs: payload.tabs,
+                    activeTabId: payload.activeTabId,
+                    updatedBy: clientId,
+                    updatedAt: Date.now()
+                }, { merge: true }).catch(() => {});
+            } else if (payload.type === 'DOC_UPDATE') {
+                setDoc(roomRef, {
+                    docText: payload.text,
+                    updatedBy: clientId,
+                    updatedAt: Date.now()
+                }, { merge: true }).catch(() => {});
+            } else if (payload.type === 'CURSOR_MOVE') {
+                // Throttle cursor updates to 10fps so sync stays super light
+                const now = Date.now();
+                if (now - lastCursorPush < 100) return;
+                lastCursorPush = now;
+                addDoc(eventsCol, fullPayload).catch(() => {});
+            } else if (['CHAT', 'DRAW_STROKE', 'CLEAR_CANVAS'].includes(payload.type)) {
+                addDoc(eventsCol, fullPayload).catch(() => {});
+            }
+        }
+
+        // ==================== REAL-TIME SYNC HANDLER ====================
+        function handleIncomingSync(msg) {
+            if (!msg || msg.senderId === clientId) return;
+
+            switch (msg.type) {
+                case 'JOIN':
+                    participants.set(msg.senderId, { name: msg.name, role: msg.role });
+                    renderParticipants();
+                    appendChatMessage('System', `${msg.name} (${msg.role}) connected`, 'system');
+                    broadcastEvent({
+                        type: 'SYNC_STATE',
+                        participants: Array.from(participants.entries()),
+                        tabs: sharedTabs,
+                        activeTabId,
+                        docText: document.getElementById('shared-doc-editor').value
+                    });
+                    break;
+
+                case 'SYSTEM_NOTICE':
+                    appendChatMessage('System', msg.text, 'system');
+                    break;
+
+                case 'SYNC_STATE':
+                    msg.participants.forEach(([id, info]) => participants.set(id, info));
+                    renderParticipants();
+                    if (liveSyncEnabled && msg.tabs) {
+                        sharedTabs = msg.tabs;
+                        activeTabId = msg.activeTabId;
+                        renderTabs();
+                        applyTabState(getActiveTab(), false);
+                    }
+                    if (typeof msg.docText === 'string') {
+                        document.getElementById('shared-doc-editor').value = msg.docText;
+                    }
+                    break;
+
+                case 'LEAVE':
+                    participants.delete(msg.senderId);
+                    renderParticipants();
+                    appendChatMessage('System', `${msg.name} left the room`, 'system');
+                    break;
+
+                case 'TAB_UPDATE':
+                    if (!liveSyncEnabled) return;
+                    sharedTabs = msg.tabs;
+                    activeTabId = msg.activeTabId;
+                    renderTabs();
+                    applyTabState(getActiveTab(), false);
+                    break;
+
+                case 'DOC_UPDATE':
+                    document.getElementById('shared-doc-editor').value = msg.text;
+                    break;
+
+                case 'DRAW_STROKE':
+                    drawRemoteStroke(msg.canvasId, msg.x0, msg.y0, msg.x1, msg.y1, msg.color, msg.size);
+                    break;
+
+                case 'CLEAR_CANVAS':
+                    if (msg.canvasId === 'whiteboard') clearWhiteboard(false);
+                    if (msg.canvasId === 'laser') clearLaserOverlay(false);
+                    break;
+
+                case 'CURSOR_MOVE':
+                    showRemoteCursor(msg.xPercent, msg.yPercent, msg.senderName);
+                    break;
+
+                case 'CHAT':
+                    appendChatMessage(msg.senderName, msg.text, msg.senderRole);
+                    break;
+            }
+        }
+
+        // Expose functions to inline HTML event handlers
+        Object.assign(window, {
+            generateRoomCode,
+            selectLobbyRole,
+            enterRoom,
+            leaveRoom,
+            addNewTab,
+            activateTab,
+            closeTab,
+            handleUrlSubmit,
+            openSharedUrl,
+            reloadActiveFrame,
+            switchMode,
+            toggleFollowSync,
+            setBrushColor,
+            setBrushSize,
+            clearWhiteboard,
+            toggleLaserOverlay,
+            clearLaserOverlay,
+            handleDocInput,
+            handleChatSubmit,
+            sendQuickReaction,
+            toggleSidePanel,
+            copyRoomCode
+        });
+
+        // ==================== SHARED BROWSER TABS & NAVIGATION ====================
+        function getActiveTab() {
+            return sharedTabs.find(t => t.id === activeTabId) || sharedTabs[0];
+        }
+
+        function renderTabs() {
+            const bar = document.getElementById('browser-tabs-bar');
+            bar.innerHTML = '';
+
+            sharedTabs.forEach(tab => {
+                const isActive = tab.id === activeTabId;
+                const el = document.createElement('div');
+                el.className = isActive
+                    ? 'flex items-center space-x-2 px-3.5 py-2 rounded-t-xl bg-white text-slate-900 text-xs font-semibold cursor-pointer max-w-[180px] shadow-xs'
+                    : 'flex items-center space-x-2 px-3 py-1.5 rounded-t-xl bg-slate-800/80 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs font-medium cursor-pointer max-w-[160px] transition';
+
+                const iconClass = tab.mode === 'whiteboard' ? 'fa-pen-nib text-indigo-500'
+                    : tab.mode === 'doc' ? 'fa-file-lines text-emerald-500'
+                    : tab.mode === 'web' ? 'fa-globe text-blue-500'
+                    : 'fa-shapes text-amber-500';
+
+                el.innerHTML = `
+                    <i class="fa-solid ${iconClass} text-[11px] flex-shrink-0"></i>
+                    <span class="truncate flex-grow" onclick="activateTab('${tab.id}')">${tab.title}</span>
+                    ${sharedTabs.length > 1 ? `
+                        <button onclick="closeTab(event, '${tab.id}')" class="hover:text-rose-500 ml-1 text-[10px]">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    ` : ''}
+                `;
+                bar.appendChild(el);
+            });
+        }
+
+        function addNewTab() {
+            const newId = 'tab-' + Date.now();
+            sharedTabs.push({ id: newId, title: 'New Tab', mode: 'launcher', url: '' });
+            activeTabId = newId;
+            renderTabs();
+            applyTabState(getActiveTab(), true);
+        }
+
+        function activateTab(tabId) {
+            activeTabId = tabId;
+            renderTabs();
+            applyTabState(getActiveTab(), true);
+        }
+
+        function closeTab(e, tabId) {
+            e.stopPropagation();
+            if (sharedTabs.length <= 1) return;
+            sharedTabs = sharedTabs.filter(t => t.id !== tabId);
+            if (activeTabId === tabId) activeTabId = sharedTabs[sharedTabs.length - 1].id;
+            renderTabs();
+            applyTabState(getActiveTab(), true);
+        }
+
+        function applyTabState(tab, shouldBroadcast) {
+            if (!tab) return;
+            document.getElementById('address-bar-input').value = tab.url || '';
+            switchMode(tab.mode, false);
+
+            if (tab.mode === 'web' && tab.url) {
+                const frame = document.getElementById('shared-iframe');
+                if (frame.src !== tab.url) frame.src = tab.url;
+                document.getElementById('current-frame-label').textContent = tab.title;
+                document.getElementById('open-external-tab-btn').href = tab.url;
+            }
+
+            if (shouldBroadcast && liveSyncEnabled) {
+                broadcastEvent({ type: 'TAB_UPDATE', tabs: sharedTabs, activeTabId });
+            }
+        }
+
+        function handleUrlSubmit(e) {
+            e.preventDefault();
+            let raw = document.getElementById('address-bar-input').value.trim();
+            if (!raw) return;
+
+            let finalUrl = raw;
+            let title = raw;
+
+            // If user typed keywords instead of a URL, open Wikipedia mobile reader cleanly
+            if (!/^https?:\/\//i.test(raw) && !raw.includes('.')) {
+                finalUrl = `https://en.m.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}`;
+                title = `Wiki: ${raw}`;
+            } else {
+                if (!/^https?:\/\//i.test(raw)) finalUrl = 'https://' + raw;
+                try {
+                    title = new URL(finalUrl).hostname.replace(/^www\./, '');
+                } catch {
+                    title = 'Web Page';
+                }
+            }
+
+            openSharedUrl(finalUrl, title);
+        }
+
+        function openSharedUrl(url, title) {
+            const tab = getActiveTab();
+            tab.mode = 'web';
+            tab.url = url;
+            tab.title = title;
+
+            renderTabs();
+            applyTabState(tab, true);
+        }
+
+        function reloadActiveFrame() {
+            const frame = document.getElementById('shared-iframe');
+            if (frame && frame.src && frame.src !== 'about:blank') {
+                frame.src = frame.src;
+            }
+        }
+
+        function switchMode(mode, updateTab = true) {
+            currentStageMode = mode;
+            ['launcher', 'web', 'whiteboard', 'doc'].forEach(m => {
+                document.getElementById(`stage-${m}`).classList.add('hidden');
+            });
+            document.getElementById(`stage-${mode}`).classList.remove('hidden');
+
+            // Update mode pills in address bar
+            ['web', 'whiteboard', 'doc'].forEach(m => {
+                const btn = document.getElementById(`mode-btn-${m}`);
+                if (!btn) return;
+                btn.className = (m === mode || (mode === 'launcher' && m === 'web'))
+                    ? 'px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs transition flex items-center space-x-1'
+                    : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center space-x-1';
+            });
+
+            if (mode === 'whiteboard') resizeCanvases();
+
+            if (updateTab) {
+                const tab = getActiveTab();
+                tab.mode = mode;
+                if (mode === 'whiteboard') tab.title = 'Whiteboard';
+                if (mode === 'doc') tab.title = 'Live Doc';
+                if (mode === 'launcher') { tab.title = 'Launchpad'; tab.url = ''; document.getElementById('address-bar-input').value = ''; }
+                renderTabs();
+                if (liveSyncEnabled) {
+                    broadcastEvent({ type: 'TAB_UPDATE', tabs: sharedTabs, activeTabId });
+                }
+            }
+        }
+
+        function toggleFollowSync() {
+            liveSyncEnabled = !liveSyncEnabled;
+            const btn = document.getElementById('sync-lock-btn');
+            const label = document.getElementById('sync-lock-label');
+            if (liveSyncEnabled) {
+                btn.className = 'px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition flex items-center space-x-1.5';
+                label.textContent = 'Live Sync ON';
+                showToast('Live navigation sync enabled');
+            } else {
+                btn.className = 'px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700 hover:text-white transition flex items-center space-x-1.5';
+                label.textContent = 'Solo View';
+                showToast('Solo browsing mode (tabs unsynced)');
+            }
+        }
+
+        // ==================== WHITEBOARD & SCREEN LASER ANNOTATIONS ====================
+        let wbCtx, laserCtx;
+        let isDrawing = false;
+        let lastX = 0, lastY = 0;
+        let brushColor = '#0f172a';
+        let brushSize = 3;
+
+        function initCanvases() {
+            const wbCanvas = document.getElementById('whiteboard-canvas');
+            const laserCanvas = document.getElementById('laser-canvas');
+            wbCtx = wbCanvas.getContext('2d');
+            laserCtx = laserCanvas.getContext('2d');
+
+            setupCanvasEvents(wbCanvas, wbCtx, 'whiteboard');
+            setupCanvasEvents(laserCanvas, laserCtx, 'laser');
+            resizeCanvases();
+            window.addEventListener('resize', resizeCanvases);
+        }
+
+        function resizeCanvases() {
+            ['whiteboard-canvas', 'laser-canvas'].forEach(id => {
+                const c = document.getElementById(id);
+                if (!c || !c.parentElement) return;
+                const rect = c.parentElement.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    c.width = rect.width;
+                    c.height = rect.height;
+                }
+            });
+        }
+
+        function setupCanvasEvents(canvas, ctx, canvasId) {
+            const getCoords = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: clientX - rect.left,
+                    y: clientY - rect.top,
+                    w: rect.width,
+                    h: rect.height
+                };
+            };
+
+            const start = (e) => {
+                isDrawing = true;
+                const pos = getCoords(e);
+                lastX = pos.x;
+                lastY = pos.y;
+            };
+
+            const move = (e) => {
+                const pos = getCoords(e);
+                // Broadcast normalized cursor position
+                if (pos.w > 0 && pos.h > 0) {
+                    broadcastEvent({ type: 'CURSOR_MOVE', xPercent: pos.x / pos.w, yPercent: pos.y / pos.h });
+                }
+                if (!isDrawing) return;
+                e.preventDefault();
+
+                const color = canvasId === 'laser' ? '#e11d48' : brushColor;
+                const size = canvasId === 'laser' ? 4 : brushSize;
+
+                drawLine(ctx, lastX, lastY, pos.x, pos.y, color, size);
+                broadcastEvent({
+                    type: 'DRAW_STROKE',
+                    canvasId,
+                    x0: lastX / pos.w,
+                    y0: lastY / pos.h,
+                    x1: pos.x / pos.w,
+                    y1: pos.y / pos.h,
+                    color,
+                    size
+                });
+                lastX = pos.x;
+                lastY = pos.y;
+            };
+
+            const end = () => { isDrawing = false; };
+
+            canvas.addEventListener('mousedown', start);
+            canvas.addEventListener('mousemove', move);
+            window.addEventListener('mouseup', end);
+
+            canvas.addEventListener('touchstart', start, { passive: false });
+            canvas.addEventListener('touchmove', move, { passive: false });
+            canvas.addEventListener('touchend', end);
+        }
+
+        function drawLine(ctx, x0, y0, x1, y1, color, size) {
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = size;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+        }
+
+        function drawRemoteStroke(canvasId, x0Pct, y0Pct, x1Pct, y1Pct, color, size) {
+            const c = document.getElementById(canvasId === 'laser' ? 'laser-canvas' : 'whiteboard-canvas');
+            const ctx = canvasId === 'laser' ? laserCtx : wbCtx;
+            if (!c || !ctx) return;
+            drawLine(ctx, x0Pct * c.width, y0Pct * c.height, x1Pct * c.width, y1Pct * c.height, color, size);
+        }
+
+        function setBrushColor(color, size = 3) {
+            brushColor = color;
+            brushSize = size;
+        }
+
+        function setBrushSize(size) {
+            brushSize = size;
+        }
+
+        function clearWhiteboard(shouldBroadcast) {
+            const c = document.getElementById('whiteboard-canvas');
+            if (wbCtx && c) wbCtx.clearRect(0, 0, c.width, c.height);
+            if (shouldBroadcast) broadcastEvent({ type: 'CLEAR_CANVAS', canvasId: 'whiteboard' });
+        }
+
+        function toggleLaserOverlay() {
+            laserActive = !laserActive;
+            const container = document.getElementById('laser-overlay-container');
+            const btn = document.getElementById('laser-btn');
+            if (laserActive) {
+                container.classList.remove('hidden');
+                resizeCanvases();
+                btn.className = 'px-2.5 py-1.5 rounded-xl border border-rose-500 bg-rose-50 text-rose-700 text-xs font-semibold transition flex items-center space-x-1.5';
+            } else {
+                container.classList.add('hidden');
+                btn.className = 'px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-700 text-xs font-medium transition flex items-center space-x-1.5';
+            }
+        }
+
+        function clearLaserOverlay(shouldBroadcast) {
+            const c = document.getElementById('laser-canvas');
+            if (laserCtx && c) laserCtx.clearRect(0, 0, c.width, c.height);
+            if (shouldBroadcast) broadcastEvent({ type: 'CLEAR_CANVAS', canvasId: 'laser' });
+        }
+
+        let cursorTimeout;
+        function showRemoteCursor(xPct, yPct, name) {
+            const cursor = document.getElementById('remote-cursor');
+            const stage = cursor.parentElement;
+            if (!stage) return;
+            const rect = stage.getBoundingClientRect();
+            cursor.style.left = `${xPct * rect.width}px`;
+            cursor.style.top = `${yPct * rect.height}px`;
+            document.getElementById('remote-cursor-name').textContent = name;
+            cursor.classList.remove('hidden');
+            clearTimeout(cursorTimeout);
+            cursorTimeout = setTimeout(() => cursor.classList.add('hidden'), 2500);
+        }
+
+        // ==================== COLLABORATIVE DOC & CHAT ====================
+        function handleDocInput() {
+            const text = document.getElementById('shared-doc-editor').value;
+            broadcastEvent({ type: 'DOC_UPDATE', text });
+        }
+
+        function renderParticipants() {
+            const list = document.getElementById('participants-list');
+            list.innerHTML = '';
+            participants.forEach((info) => {
+                const isTeacher = info.role === 'teacher';
+                const badge = document.createElement('span');
+                badge.className = isTeacher
+                    ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-800'
+                    : 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${isTeacher ? 'bg-blue-600' : 'bg-emerald-600'} mr-1.5"></span>${info.name}`;
+                list.appendChild(badge);
+            });
+
+            const summary = document.getElementById('active-participants-summary');
+            if (summary) summary.textContent = `${participants.size} Connected in Room`;
+        }
+
+        function handleChatSubmit(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+
+            appendChatMessage(myName, text, myRole);
+            broadcastEvent({ type: 'CHAT', text });
+        }
+
+        function sendQuickReaction(emoji) {
+            appendChatMessage(myName, emoji, myRole);
+            broadcastEvent({ type: 'CHAT', text: emoji });
+        }
+
+        function appendChatMessage(sender, text, role) {
+            const feed = document.getElementById('chat-messages');
+            const div = document.createElement('div');
+
+            if (role === 'system') {
+                div.className = 'text-center text-[11px] text-slate-400 bg-slate-50 py-1 px-2 rounded-lg';
+                div.textContent = text;
+            } else {
+                const isMe = sender === myName;
+                const roleTag = role === 'teacher' ? 'Teacher' : 'Student';
+                // Detect URLs inside chat messages so clicking opens them in the shared browser!
+                const urlMatch = text.match(/(https?:\/\/[^\s]+)/);
+                const formattedText = urlMatch
+                    ? text.replace(urlMatch[0], `<button onclick="openSharedUrl('${urlMatch[0]}', 'Shared Link')" class="underline font-semibold text-blue-600 hover:text-blue-800 break-all text-left">${urlMatch[0]}</button>`)
+                    : text;
+
+                div.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
+                div.innerHTML = `
+                    <span class="text-[10px] text-slate-400 mb-0.5 px-1">${sender} • ${roleTag}</span>
+                    <div class="px-3 py-2 rounded-2xl text-xs max-w-[88%] break-words ${isMe ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-slate-100 text-slate-800 rounded-bl-xs'}">
+                        ${urlMatch && isMe ? text : formattedText}
+                    </div>
+                `;
+            }
+
+            feed.appendChild(div);
+            feed.scrollTop = feed.scrollHeight;
+        }
+
+        function toggleSidePanel() {
+            const sidebar = document.getElementById('collab-sidebar');
+            sidebar.classList.toggle('hidden');
+            resizeCanvases();
+        }
+
+        function copyRoomCode() {
+            const temp = document.createElement('input');
+            temp.value = roomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Room Code ${roomCode} copied!`);
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.remove('hidden');
+            setTimeout(() => t.classList.add('hidden'), 2400);
+        }
+    </script>
+</body>
+</html>
