@@ -457,16 +457,27 @@
         let cloudReady = false;
 
         // ==================== CROSS-BROWSER WEB P2P RELAY (PEERJS) ====================
-        // Enables instant real-time connection across different browsers (Chrome <-> Safari/Firefox/Mobile)
+        // Enables instant real-time connection across different OS/browsers (Chrome <-> Fedora Firefox/Chromium)
         // anywhere on the internet without requiring any database setup or login!
         let peerInstance = null;
-        let hostConnection = null; // Used when role === 'student'
-        let studentConnections = new Map(); // Used when role === 'teacher'
+        let hostConnection = null; // Used when acting as guest
+        let studentConnections = new Map(); // Used when acting as room host
         let webPeerReady = false;
+        let webReconnectTimer = null;
+        let isHostingRoom = false;
+
+        const ICE_SERVERS_CONFIG = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                { urls: 'stun:global.stun.twilio.com:3478' }
+            ]
+        };
 
         async function initCloudSync() {
             try {
-                if (typeof __firebase_config === 'undefined') return;
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
                 const firebaseConfig = JSON.parse(__firebase_config);
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
@@ -478,15 +489,19 @@
                     await signInAnonymously(auth);
                 }
                 currentUser = auth.currentUser;
-                cloudReady = Boolean(currentUser && db);
+                cloudReady = Boolean(currentUser);
             } catch (err) {
-                console.warn('Cloud config unavailable, using Cross-Browser Web P2P Relay:', err);
+                cloudReady = false;
             }
         }
         const cloudInitPromise = initCloudSync();
 
         function initCrossBrowserWebSync() {
             if (typeof Peer === 'undefined') return;
+            if (webReconnectTimer) {
+                clearTimeout(webReconnectTimer);
+                webReconnectTimer = null;
+            }
             if (peerInstance) {
                 try { peerInstance.destroy(); } catch {}
                 peerInstance = null;
@@ -495,58 +510,71 @@
             hostConnection = null;
             webPeerReady = false;
 
-            const hostPeerId = `cobrowser-v1-room-${roomCode.toLowerCase()}`;
+            const hostPeerId = `cobrowser-v2-room-${roomCode.toLowerCase()}`;
 
-            if (myRole === 'teacher') {
-                // Teacher claims the deterministic Room Host ID on the global signaling relay
-                peerInstance = new Peer(hostPeerId, { debug: 0 });
-                peerInstance.on('open', () => {
-                    webPeerReady = true;
-                    showToast(`Global Web Room #${roomCode} live across all browsers!`);
-                });
-                peerInstance.on('connection', (conn) => {
-                    conn.on('open', () => {
-                        studentConnections.set(conn.peer, conn);
-                        // Immediately push current room state (participants, tabs, live doc) to the newly joined student
-                        conn.send({
-                            type: 'SYNC_STATE',
-                            senderId: clientId,
-                            participants: Array.from(participants.entries()),
-                            tabs: sharedTabs,
-                            activeTabId,
-                            docText: document.getElementById('shared-doc-editor').value
-                        });
-                    });
-                    conn.on('data', (data) => {
-                        handleIncomingSync(data);
-                        // Relay student's action to all other connected students in the room
-                        studentConnections.forEach((otherConn, peerId) => {
-                            if (peerId !== conn.peer && otherConn.open) {
-                                otherConn.send(data);
-                            }
-                        });
-                    });
-                    conn.on('close', () => {
-                        studentConnections.delete(conn.peer);
+            // Both Teacher and Student attempt to claim the deterministic room host ID first;
+            // whoever opens the room first becomes the live relay hub, and the second person seamlessly connects to it!
+            peerInstance = new Peer(hostPeerId, {
+                debug: 0,
+                config: ICE_SERVERS_CONFIG
+            });
+
+            peerInstance.on('open', () => {
+                isHostingRoom = true;
+                webPeerReady = true;
+                showToast(`Global Web Room #${roomCode} live across all browsers!`);
+            });
+
+            peerInstance.on('connection', (conn) => {
+                conn.on('open', () => {
+                    studentConnections.set(conn.peer, conn);
+                    // Push current room state & our own presence immediately to newly connected peer
+                    conn.send({
+                        type: 'SYNC_STATE',
+                        senderId: clientId,
+                        participants: Array.from(participants.entries()),
+                        tabs: sharedTabs,
+                        activeTabId,
+                        docText: document.getElementById('shared-doc-editor').value
                     });
                 });
-                peerInstance.on('error', (err) => {
-                    // If another teacher tab already holds the host ID, connect as a peer instead
-                    if (err.type === 'unavailable-id') {
-                        connectAsWebGuest(hostPeerId);
-                    }
+                conn.on('data', (data) => {
+                    handleIncomingSync(data);
+                    // Relay incoming packet to all other connected peers in the room
+                    studentConnections.forEach((otherConn, peerId) => {
+                        if (peerId !== conn.peer && otherConn.open) {
+                            otherConn.send(data);
+                        }
+                    });
                 });
-            } else {
-                // Student connects directly to the Teacher's global Room Host ID from any browser/device
-                connectAsWebGuest(hostPeerId);
-            }
+                conn.on('close', () => {
+                    studentConnections.delete(conn.peer);
+                });
+            });
+
+            peerInstance.on('error', (err) => {
+                // Room host ID is already active (the other user opened the room first) -> connect as guest!
+                if (err.type === 'unavailable-id') {
+                    isHostingRoom = false;
+                    try { peerInstance.destroy(); } catch {}
+                    connectAsWebGuest(hostPeerId);
+                } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'disconnected') {
+                    webReconnectTimer = setTimeout(() => {
+                        if (roomCode) initCrossBrowserWebSync();
+                    }, 2500);
+                }
+            });
         }
 
         function connectAsWebGuest(hostPeerId) {
-            peerInstance = new Peer(undefined, { debug: 0 });
+            peerInstance = new Peer(undefined, {
+                debug: 0,
+                config: ICE_SERVERS_CONFIG
+            });
+
             peerInstance.on('open', () => {
                 const attemptConnect = () => {
-                    if (!peerInstance || peerInstance.destroyed) return;
+                    if (!peerInstance || peerInstance.destroyed || !roomCode) return;
                     const conn = peerInstance.connect(hostPeerId, { reliable: true });
                     hostConnection = conn;
 
@@ -565,21 +593,29 @@
                     });
                     conn.on('close', () => {
                         webPeerReady = false;
+                        // If the original host refreshed their browser, re-run init to either reconnect or promote to host
+                        webReconnectTimer = setTimeout(() => {
+                            if (roomCode) initCrossBrowserWebSync();
+                        }, 1500);
                     });
                 };
 
                 attemptConnect();
                 peerInstance.on('error', (err) => {
                     if (err.type === 'peer-unavailable') {
-                        // Teacher hasn't opened the room yet; retry smoothly every 2.5s
-                        setTimeout(attemptConnect, 2500);
+                        // Host is refreshing or hasn't finished opening yet; re-check host availability
+                        webReconnectTimer = setTimeout(() => {
+                            if (roomCode) initCrossBrowserWebSync();
+                        }, 2000);
                     }
                 });
             });
         }
 
-        // ==================== COBROWSER STATE & REAL-TIME SYNC ====================
-        const clientId = 'user_' + Math.random().toString(36).substring(2, 9);
+        // ==================== COBROWSER STATE & PERSISTENT SESSION ====================
+        // sessionStorage survives page reloads/refreshes, and automatically clears when the browser/tab closes!
+        const SESSION_STORAGE_KEY = 'cobrowser_active_session_v1';
+        let clientId = 'user_' + Math.random().toString(36).substring(2, 9);
         let myName = '';
         let myRole = 'teacher';
         let roomCode = '';
@@ -600,13 +636,65 @@
         let activeTabId = 'tab-1';
         let currentMode = 'web';
 
-        // Generate default room code on load
+        function saveSessionToBrowser() {
+            if (!roomCode) return;
+            try {
+                sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+                    clientId,
+                    myName,
+                    myRole,
+                    roomCode,
+                    sharedTabs,
+                    activeTabId,
+                    currentMode,
+                    docText: document.getElementById('shared-doc-editor')?.value || ''
+                }));
+            } catch {}
+        }
+
+        function clearSavedSession() {
+            try {
+                sessionStorage.removeItem(SESSION_STORAGE_KEY);
+            } catch {}
+        }
+
+        // Generate default room code on load, or restore active session if user refreshed the page
         generateRandomRoomCode();
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+                if (raw) {
+                    const saved = JSON.parse(raw);
+                    if (saved && saved.roomCode && saved.myName) {
+                        clientId = saved.clientId || clientId;
+                        myName = saved.myName;
+                        myRole = saved.myRole || 'teacher';
+                        roomCode = saved.roomCode;
+                        if (Array.isArray(saved.sharedTabs) && saved.sharedTabs.length > 0) {
+                            sharedTabs = saved.sharedTabs;
+                            activeTabId = saved.activeTabId || saved.sharedTabs[0].id;
+                        }
+                        if (typeof saved.docText === 'string') {
+                            document.getElementById('shared-doc-editor').value = saved.docText;
+                        }
+                        document.getElementById('join-name').value = myName;
+                        document.getElementById('join-room-code').value = roomCode;
+                        selectRole(myRole);
+                        enterActiveRoom(true);
+                        if (saved.currentMode && saved.currentMode !== 'web') {
+                            switchWorkspaceMode(saved.currentMode, false);
+                        }
+                    }
+                }
+            } catch {}
+        });
 
         function generateRandomRoomCode() {
             const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
             let code = '';
-            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
             document.getElementById('join-room-code').value = code;
         }
 
@@ -629,14 +717,22 @@
             roomCode = document.getElementById('join-room-code').value.trim().toUpperCase();
             if (!roomCode) return;
 
+            await enterActiveRoom(false);
+        }
+
+        async function enterActiveRoom(isRestoredSession = false) {
             document.getElementById('lobby-screen').classList.add('hidden');
             document.getElementById('header-room-code').textContent = roomCode;
             document.getElementById('sidebar-room-badge').textContent = `#${roomCode}`;
+
+            // Persist session so refreshing the page keeps you right inside the room
+            saveSessionToBrowser();
 
             // Register self in room
             participants.set(clientId, { name: myName, role: myRole, lastSeen: Date.now() });
             renderParticipants();
             renderTabs();
+            loadActiveTabIntoViewport(false);
             initCanvases();
 
             // Always connect BroadcastChannel for same-browser instant sync
@@ -644,7 +740,7 @@
             channel = new BroadcastChannel(`cobrowser_room_${roomCode}`);
             channel.onmessage = (event) => handleIncomingSync(event.data);
 
-            // Connect Global Cross-Browser Web Sync (works between Chrome, Safari, Firefox, Edge & Phones!)
+            // Connect Global Cross-Browser Web Sync (works between Chrome on Windows/Mac and Fedora Firefox/Chromium!)
             initCrossBrowserWebSync();
 
             // Also connect Cloud Room Sync when available
@@ -655,7 +751,13 @@
                 broadcastEvent({ type: 'JOIN', name: myName, role: myRole });
             }
 
-            appendChatMessage('System', `${myName} (${myRole}) joined room ${roomCode}`, 'system');
+            appendChatMessage(
+                'System',
+                isRestoredSession
+                    ? `${myName} (${myRole}) reconnected to room ${roomCode} after refresh`
+                    : `${myName} (${myRole}) joined room ${roomCode}`,
+                'system'
+            );
         }
 
         function connectCloudRoom() {
@@ -664,147 +766,153 @@
             const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
             const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
 
-            // 1. Register & maintain live presence across windows/devices
-            const writePresence = () => {
+            setDoc(myMemberRef, {
+                clientId,
+                name: myName,
+                role: myRole,
+                lastSeen: Date.now()
+            }).catch(() => {});
+
+            if (heartbeatInterval) clearInterval(heartbeatInterval);
+            heartbeatInterval = setInterval(() => {
                 setDoc(myMemberRef, {
                     clientId,
                     name: myName,
                     role: myRole,
-                    updatedAt: Date.now()
+                    lastSeen: Date.now()
                 }, { merge: true }).catch(() => {});
-            };
-            writePresence();
-            if (heartbeatInterval) clearInterval(heartbeatInterval);
-            heartbeatInterval = setInterval(writePresence, 10000);
+            }, 10000);
 
-            // 2. Listen to all connected teachers & students in this room
             unsubMembers = onSnapshot(membersColRef, (snapshot) => {
                 const now = Date.now();
-                const prevIds = new Set(participants.keys());
-                const nextMap = new Map();
-
+                const freshMap = new Map();
+                freshMap.set(clientId, { name: myName, role: myRole, lastSeen: now });
                 snapshot.forEach((docSnap) => {
                     const m = docSnap.data();
-                    if (m && m.clientId && (now - (m.updatedAt || 0) < 45000)) {
-                        nextMap.set(m.clientId, { name: m.name, role: m.role, lastSeen: m.updatedAt });
-                        if (!prevIds.has(m.clientId) && m.clientId !== clientId) {
-                            appendChatMessage('System', `${m.name} (${m.role}) joined room ${roomCode}`, 'system');
-                        }
+                    if (m && m.clientId && (now - (m.lastSeen || 0) < 45000)) {
+                        freshMap.set(m.clientId, { name: m.name, role: m.role, lastSeen: m.lastSeen });
                     }
                 });
-
-                nextMap.set(clientId, { name: myName, role: myRole, lastSeen: now });
-                participants = nextMap;
+                participants = freshMap;
                 renderParticipants();
-            }, (err) => console.warn('Presence listener error:', err));
+            });
 
-            // 3. Listen to shared room state (tabs, active tab, shared live doc)
             unsubRoom = onSnapshot(roomDocRef, (docSnap) => {
                 if (!docSnap.exists()) {
-                    syncRoomStateToCloud();
+                    setDoc(roomDocRef, {
+                        tabs: sharedTabs,
+                        activeTabId,
+                        docText: document.getElementById('shared-doc-editor').value,
+                        updatedBy: clientId,
+                        updatedAt: Date.now()
+                    }).catch(() => {});
                     return;
                 }
-                const data = docSnap.data();
-                if (!data || data.updatedBy === clientId) return;
+                const state = docSnap.data();
+                if (!state || state.updatedBy === clientId) return;
 
-                isApplyingRemote = true;
-                try {
-                    if (Array.isArray(data.tabs) && data.tabs.length > 0) {
-                        sharedTabs = data.tabs;
-                        if (data.activeTabId) activeTabId = data.activeTabId;
-                        renderTabs();
-                        if (liveSyncEnabled) {
-                            loadActiveTabIntoViewport(false);
-                        }
-                    }
-                    if (typeof data.docText === 'string') {
-                        const editor = document.getElementById('shared-doc-editor');
-                        if (editor && editor.value !== data.docText) {
-                            editor.value = data.docText;
-                        }
-                    }
-                } finally {
-                    isApplyingRemote = false;
+                if (liveSyncEnabled && Array.isArray(state.tabs) && state.tabs.length > 0) {
+                    sharedTabs = state.tabs;
+                    activeTabId = state.activeTabId || state.tabs[0].id;
+                    renderTabs();
+                    loadActiveTabIntoViewport(false);
+                    saveSessionToBrowser();
                 }
-            }, (err) => console.warn('Room state listener error:', err));
+                if (typeof state.docText === 'string') {
+                    const editor = document.getElementById('shared-doc-editor');
+                    if (editor.value !== state.docText) {
+                        isApplyingRemote = true;
+                        editor.value = state.docText;
+                        isApplyingRemote = false;
+                        saveSessionToBrowser();
+                    }
+                }
+            });
 
-            // 4. Listen to real-time stream events (chat, reactions, whiteboard strokes, cursors)
             unsubEvents = onSnapshot(eventsColRef, (snapshot) => {
-                const incoming = [];
                 snapshot.docChanges().forEach((change) => {
                     if (change.type === 'added') {
+                        const evtId = change.doc.id;
+                        if (processedEventIds.has(evtId)) return;
+                        processedEventIds.add(evtId);
                         const evt = change.doc.data();
-                        if (!processedEventIds.has(change.doc.id) && (evt.createdAt || 0) >= sessionStartTime) {
-                            processedEventIds.add(change.doc.id);
-                            incoming.push(evt);
+                        if (evt && (evt.createdAt || 0) >= sessionStartTime) {
+                            handleIncomingSync(evt);
                         }
                     }
                 });
-                incoming.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-                incoming.forEach((evt) => handleIncomingSync(evt));
-            }, (err) => console.warn('Events listener error:', err));
-        }
-
-        function syncRoomStateToCloud() {
-            if (!cloudReady || !currentUser || !roomCode || isApplyingRemote) return;
-            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
-            setDoc(roomDocRef, {
-                tabs: sharedTabs,
-                activeTabId,
-                docText: document.getElementById('shared-doc-editor').value,
-                updatedBy: clientId,
-                updatedAt: Date.now()
-            }, { merge: true }).catch(() => {});
+            });
         }
 
         function leaveRoom() {
-            if (cloudReady && currentUser && roomCode) {
-                const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
-                deleteDoc(myMemberRef).catch(() => {});
+            // Explicitly clear saved session only when user clicks Quit / Leave Room
+            clearSavedSession();
+            if (webReconnectTimer) {
+                clearTimeout(webReconnectTimer);
+                webReconnectTimer = null;
             }
             if (peerInstance) {
                 try { peerInstance.destroy(); } catch {}
                 peerInstance = null;
-                studentConnections.clear();
-                hostConnection = null;
-                webPeerReady = false;
             }
-            if (unsubRoom) { unsubRoom(); unsubRoom = null; }
-            if (unsubMembers) { unsubMembers(); unsubMembers = null; }
-            if (unsubEvents) { unsubEvents(); unsubEvents = null; }
-            if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+            studentConnections.clear();
+            hostConnection = null;
+            webPeerReady = false;
+
+            if (heartbeatInterval) clearInterval(heartbeatInterval);
+            if (unsubRoom) unsubRoom();
+            if (unsubMembers) unsubMembers();
+            if (unsubEvents) unsubEvents();
+            if (cloudReady && roomCode) {
+                deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId)).catch(() => {});
+            }
             if (channel) channel.close();
+            participants.clear();
+            roomCode = '';
             document.getElementById('lobby-screen').classList.remove('hidden');
+            generateRandomRoomCode();
         }
 
         function broadcastEvent(payload) {
-            const fullPayload = { ...payload, senderId: clientId, createdAt: Date.now() };
+            const packet = {
+                ...payload,
+                senderId: clientId,
+                senderName: myName,
+                role: myRole,
+                createdAt: Date.now()
+            };
 
-            // Local same-browser sync
-            if (channel) channel.postMessage(fullPayload);
+            if (channel) {
+                try { channel.postMessage(packet); } catch {}
+            }
 
-            // Global Cross-Browser Web P2P Sync (Chrome <-> Safari / Firefox / Mobile)
-            if (!isApplyingRemote) {
-                if (hostConnection && hostConnection.open) {
-                    hostConnection.send(fullPayload);
-                }
-                if (studentConnections.size > 0) {
+            if (webPeerReady) {
+                if (isHostingRoom) {
                     studentConnections.forEach((conn) => {
-                        if (conn.open) conn.send(fullPayload);
+                        if (conn.open) {
+                            try { conn.send(packet); } catch {}
+                        }
                     });
+                } else if (hostConnection && hostConnection.open) {
+                    try { hostConnection.send(packet); } catch {}
                 }
             }
 
-            // Cloud cross-device / cross-window sync
-            if (!cloudReady || !currentUser || !roomCode || isApplyingRemote) return;
-
-            if (payload.type === 'SYNC_STATE' || payload.type === 'DOC_UPDATE') {
-                syncRoomStateToCloud();
-                return;
+            if (cloudReady && roomCode) {
+                if (payload.type === 'NAVIGATE' || payload.type === 'DOC_UPDATE' || payload.type === 'SYNC_STATE') {
+                    const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
+                    setDoc(roomDocRef, {
+                        tabs: sharedTabs,
+                        activeTabId,
+                        docText: document.getElementById('shared-doc-editor').value,
+                        updatedBy: clientId,
+                        updatedAt: Date.now()
+                    }, { merge: true }).catch(() => {});
+                } else if (payload.type !== 'CURSOR') {
+                    const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
+                    addDoc(eventsColRef, { ...packet, serverTs: serverTimestamp() }).catch(() => {});
+                }
             }
-
-            const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
-            addDoc(eventsColRef, fullPayload).catch(() => {});
         }
 
         function handleIncomingSync(data) {
@@ -814,8 +922,8 @@
                 case 'JOIN':
                     participants.set(data.senderId, { name: data.name, role: data.role, lastSeen: Date.now() });
                     renderParticipants();
-                    appendChatMessage('System', `${data.name} (${data.role}) connected!`, 'system');
-                    // Share current room state with newly joined peer
+                    appendChatMessage('System', `${data.name} (${data.role}) joined the room`, 'system');
+                    // Share current state with the newcomer
                     broadcastEvent({
                         type: 'SYNC_STATE',
                         participants: Array.from(participants.entries()),
@@ -828,7 +936,7 @@
                 case 'SYNC_STATE':
                     if (Array.isArray(data.participants)) {
                         data.participants.forEach(([id, info]) => {
-                            if (!participants.has(id)) participants.set(id, info);
+                            if (id !== clientId) participants.set(id, info);
                         });
                         renderParticipants();
                     }
@@ -837,9 +945,11 @@
                         activeTabId = data.activeTabId;
                         renderTabs();
                         loadActiveTabIntoViewport(false);
+                        saveSessionToBrowser();
                     }
                     if (typeof data.docText === 'string') {
                         document.getElementById('shared-doc-editor').value = data.docText;
+                        saveSessionToBrowser();
                     }
                     break;
 
@@ -849,6 +959,7 @@
                     activeTabId = data.activeTabId;
                     renderTabs();
                     loadActiveTabIntoViewport(false);
+                    saveSessionToBrowser();
                     showToast(`${data.senderName} opened: ${data.title}`);
                     break;
 
@@ -857,44 +968,206 @@
                     switchWorkspaceMode(data.mode, false);
                     break;
 
-                case 'CHAT':
-                    appendChatMessage(data.senderName, data.text, data.senderRole);
+                case 'WB_STROKE':
+                    drawLineOnCanvas(
+                        'whiteboard-canvas',
+                        data.x0, data.y0, data.x1, data.y1,
+                        data.color, data.size
+                    );
                     break;
 
-                case 'REACTION':
-                    showFloatingReaction(data.emoji, data.senderName);
-                    break;
-
-                case 'DRAW_STROKE':
-                    drawRemoteStroke(data.target, data.x0, data.y0, data.x1, data.y1, data.color, data.size);
-                    break;
-
-                case 'CLEAR_BOARD':
+                case 'WB_CLEAR':
                     clearWhiteboard(false);
+                    break;
+
+                case 'ANNOTATE_STROKE':
+                    drawLineOnCanvas(
+                        'screen-annotation-canvas',
+                        data.x0, data.y0, data.x1, data.y1,
+                        data.color, data.size
+                    );
                     break;
 
                 case 'DOC_UPDATE':
                     document.getElementById('shared-doc-editor').value = data.text;
+                    saveSessionToBrowser();
                     break;
 
                 case 'CURSOR':
-                    updateRemoteCursor(data.senderId, data.senderName, data.senderRole, data.xPct, data.yPct);
+                    renderRemoteCursor(data.senderId, data.senderName, data.role, data.x, data.y);
+                    break;
+
+                case 'CHAT':
+                    appendChatMessage(data.senderName, data.text, data.role);
+                    break;
+
+                case 'REACTION':
+                    showFloatingReaction(data.senderName, data.emoji);
+                    appendChatMessage(data.senderName, `reacted ${data.emoji}`, data.role);
                     break;
             }
         }
 
-        function renderParticipants() {
-            const list = document.getElementById('participants-list');
-            list.innerHTML = '';
-            participants.forEach((p, id) => {
-                const isTeacher = p.role === 'teacher';
-                const badge = document.createElement('span');
-                badge.className = `inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    isTeacher ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
+        // ==================== SHARED BROWSER TABS & NAVIGATION ====================
+        function renderTabs() {
+            const bar = document.getElementById('browser-tabs-bar');
+            bar.innerHTML = '';
+            sharedTabs.forEach(tab => {
+                const isActive = tab.id === activeTabId;
+                const el = document.createElement('div');
+                el.className = `flex items-center space-x-2 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition flex-shrink-0 max-w-[160px] ${
+                    isActive ? 'bg-slate-700 text-white shadow-xs' : 'bg-slate-800/70 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                 }`;
-                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${isTeacher ? 'bg-blue-600' : 'bg-emerald-600'}"></span><span>${p.name}${id === clientId ? ' (You)' : ''}</span>`;
-                list.appendChild(badge);
+                el.onclick = () => switchTab(tab.id);
+                el.innerHTML = `
+                    <i class="fa-solid ${tab.url === 'home://launchpad' ? 'fa-house text-blue-400' : 'fa-globe text-emerald-400'} text-[10px]"></i>
+                    <span class="truncate">${tab.title}</span>
+                    ${sharedTabs.length > 1 ? `
+                        <button onclick="closeTab(event, '${tab.id}')" class="hover:text-rose-400 ml-1">
+                            <i class="fa-solid fa-xmark text-[10px]"></i>
+                        </button>
+                    ` : ''}
+                `;
+                bar.appendChild(el);
             });
+        }
+
+        function createNewTab(url = 'home://launchpad', title = 'New Tab') {
+            const newTab = {
+                id: 'tab-' + Date.now(),
+                title,
+                url
+            };
+            sharedTabs.push(newTab);
+            activeTabId = newTab.id;
+            renderTabs();
+            loadActiveTabIntoViewport(true);
+            saveSessionToBrowser();
+        }
+
+        function switchTab(tabId) {
+            activeTabId = tabId;
+            renderTabs();
+            loadActiveTabIntoViewport(true);
+            saveSessionToBrowser();
+        }
+
+        function closeTab(e, tabId) {
+            e.stopPropagation();
+            if (sharedTabs.length <= 1) return;
+            sharedTabs = sharedTabs.filter(t => t.id !== tabId);
+            if (activeTabId === tabId) {
+                activeTabId = sharedTabs[sharedTabs.length - 1].id;
+            }
+            renderTabs();
+            loadActiveTabIntoViewport(true);
+            saveSessionToBrowser();
+        }
+
+        function handleAddressSubmit(e) {
+            e.preventDefault();
+            let raw = document.getElementById('address-bar-input').value.trim();
+            if (!raw) return;
+
+            let formattedUrl = raw;
+            let pageTitle = raw;
+
+            if (!raw.startsWith('http://') && !raw.startsWith('https://') && !raw.startsWith('home://')) {
+                if (raw.includes('.') && !raw.includes(' ')) {
+                    formattedUrl = 'https://' + raw;
+                    pageTitle = raw.replace(/^www\./, '').split('/')[0];
+                } else {
+                    formattedUrl = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}`;
+                    pageTitle = `Search: ${raw}`;
+                }
+            } else {
+                try {
+                    pageTitle = new URL(formattedUrl).hostname.replace(/^www\./, '');
+                } catch {}
+            }
+
+            navigateActiveTab(formattedUrl, pageTitle);
+        }
+
+        function navigateActiveTab(url, title) {
+            const tab = sharedTabs.find(t => t.id === activeTabId);
+            if (tab) {
+                tab.url = url;
+                tab.title = title || url;
+            }
+            if (currentMode !== 'web') {
+                switchWorkspaceMode('web', false);
+            }
+            renderTabs();
+            loadActiveTabIntoViewport(true);
+            saveSessionToBrowser();
+        }
+
+        function goToLaunchpad() {
+            navigateActiveTab('home://launchpad', 'Launchpad');
+        }
+
+        function reloadCurrentFrame() {
+            const frame = document.getElementById('shared-browser-frame');
+            if (frame && frame.src && frame.src !== 'about:blank') {
+                frame.src = frame.src;
+            }
+        }
+
+        function loadActiveTabIntoViewport(shouldBroadcast = false) {
+            const tab = sharedTabs.find(t => t.id === activeTabId) || sharedTabs[0];
+            if (!tab) return;
+
+            const addressInput = document.getElementById('address-bar-input');
+            const launchpad = document.getElementById('launchpad-view');
+            const iframeWrap = document.getElementById('iframe-wrapper');
+            const frame = document.getElementById('shared-browser-frame');
+            const extLink = document.getElementById('open-external-tab-link');
+
+            if (tab.url === 'home://launchpad') {
+                addressInput.value = '';
+                launchpad.classList.remove('hidden');
+                iframeWrap.classList.add('hidden');
+                extLink.href = 'https://en.wikipedia.org';
+            } else {
+                addressInput.value = tab.url;
+                launchpad.classList.add('hidden');
+                iframeWrap.classList.remove('hidden');
+                if (frame.src !== tab.url) {
+                    frame.src = tab.url;
+                }
+                extLink.href = tab.url;
+            }
+
+            if (shouldBroadcast && liveSyncEnabled) {
+                broadcastEvent({
+                    type: 'NAVIGATE',
+                    tabs: sharedTabs,
+                    activeTabId,
+                    title: tab.title
+                });
+            }
+        }
+
+        // ==================== WORKSPACE MODES (WEB / WHITEBOARD / LIVE DOC) ====================
+        function switchWorkspaceMode(mode, shouldBroadcast = true) {
+            currentMode = mode;
+            saveSessionToBrowser();
+            ['web', 'whiteboard', 'notes'].forEach(m => {
+                document.getElementById(`view-${m}`).classList.add('hidden');
+                const btn = document.getElementById(`mode-${m}`);
+                btn.className = 'px-2.5 py-1 rounded-lg text-slate-300 hover:text-white flex items-center space-x-1.5 transition';
+            });
+
+            document.getElementById(`view-${mode}`).classList.remove('hidden');
+            document.getElementById(`mode-${mode}`).className = 'px-2.5 py-1 rounded-lg bg-blue-600 text-white flex items-center space-x-1.5 transition';
+
+            if (mode === 'whiteboard') {
+                resizeCanvasToContainer('whiteboard-canvas');
+            }
+            if (shouldBroadcast && liveSyncEnabled) {
+                broadcastEvent({ type: 'MODE_SWITCH', mode });
+            }
         }
 
         function toggleFollowSync() {
@@ -907,216 +1180,27 @@
             } else {
                 btn.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-xs font-medium';
                 btn.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-500"></span><span class="hidden md:inline">Sync Paused</span>`;
-                showToast('Live Sync paused (browsing independently)');
+                showToast('Live Sync paused for your view');
             }
         }
 
-        function copyRoomInvite() {
-            const tempInput = document.createElement('input');
-            tempInput.value = roomCode;
-            document.body.appendChild(tempInput);
-            tempInput.select();
-            document.execCommand('copy');
-            document.body.removeChild(tempInput);
-            showToast(`Copied Room Code: ${roomCode}`);
-        }
-
-        // ==================== SHARED BROWSER TABS & NAVIGATION ====================
-        function renderTabs() {
-            const bar = document.getElementById('browser-tabs-bar');
-            bar.innerHTML = '';
-
-            sharedTabs.forEach(tab => {
-                const isActive = tab.id === activeTabId;
-                const el = document.createElement('div');
-                el.className = `flex items-center space-x-2 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer max-w-[160px] transition ${
-                    isActive ? 'bg-slate-700 text-white shadow-xs' : 'bg-slate-800/70 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`;
-                el.onclick = () => selectTab(tab.id);
-                el.innerHTML = `
-                    <i class="fa-solid ${tab.url === 'home://launchpad' ? 'fa-house text-blue-400' : 'fa-globe text-slate-400'} text-[10px]"></i>
-                    <span class="truncate">${tab.title}</span>
-                    ${sharedTabs.length > 1 ? `
-                        <button onclick="closeTab(event, '${tab.id}')" class="hover:text-rose-400 ml-1">
-                            <i class="fa-solid fa-xmark text-[10px]"></i>
-                        </button>
-                    ` : ''}
-                `;
-                bar.appendChild(el);
-            });
-        }
-
-        function createNewTab(url = 'home://launchpad', title = 'Launchpad') {
-            const newId = 'tab-' + Date.now();
-            sharedTabs.push({ id: newId, title, url });
-            activeTabId = newId;
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-        }
-
-        function selectTab(tabId) {
-            activeTabId = tabId;
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-        }
-
-        function closeTab(e, tabId) {
-            e.stopPropagation();
-            if (sharedTabs.length <= 1) return;
-            sharedTabs = sharedTabs.filter(t => t.id !== tabId);
-            if (activeTabId === tabId) {
-                activeTabId = sharedTabs[sharedTabs.length - 1].id;
-            }
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-        }
-
-        function handleAddressSubmit(e) {
-            e.preventDefault();
-            const raw = document.getElementById('address-bar-input').value.trim();
-            if (!raw) return;
-
-            let targetUrl = raw;
-            let title = raw;
-
-            if (raw === 'home://launchpad') {
-                title = 'Launchpad';
-            } else if (/^https?:\/\//i.test(raw)) {
-                targetUrl = raw;
-                try { title = new URL(raw).hostname.replace(/^www\./, ''); } catch {}
-            } else if (raw.includes('.') && !raw.includes(' ')) {
-                targetUrl = 'https://' + raw;
-                title = raw;
-            } else {
-                // Treat plain keywords as an instant Wikipedia study search so it embeds smoothly
-                targetUrl = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}`;
-                title = `Study: ${raw}`;
-            }
-
-            navigateActiveTab(targetUrl, title);
-        }
-
-        function navigateActiveTab(url, title) {
-            switchWorkspaceMode('web', false);
-            const tab = sharedTabs.find(t => t.id === activeTabId);
-            if (tab) {
-                tab.url = url;
-                tab.title = title;
-            }
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-        }
-
-        function goToLaunchpad() {
-            navigateActiveTab('home://launchpad', 'Launchpad');
-        }
-
-        function reloadCurrentFrame() {
-            const frame = document.getElementById('shared-browser-frame');
-            if (frame && frame.src !== 'about:blank') {
-                frame.src = frame.src;
-            }
-        }
-
-        function loadActiveTabIntoViewport(shouldBroadcast) {
-            const tab = sharedTabs.find(t => t.id === activeTabId);
-            if (!tab) return;
-
-            const addrInput = document.getElementById('address-bar-input');
-            const launchpad = document.getElementById('launchpad-view');
-            const iframeWrap = document.getElementById('iframe-wrapper');
-            const frame = document.getElementById('shared-browser-frame');
-            const extLink = document.getElementById('open-external-tab-link');
-
-            if (tab.url === 'home://launchpad') {
-                addrInput.value = '';
-                launchpad.classList.remove('hidden');
-                iframeWrap.classList.add('hidden');
-                extLink.href = 'https://en.wikipedia.org';
-            } else {
-                addrInput.value = tab.url;
-                launchpad.classList.add('hidden');
-                iframeWrap.classList.remove('hidden');
-                if (frame.src !== tab.url) {
-                    frame.src = tab.url;
-                }
-                extLink.href = tab.url;
-            }
-
-            if (shouldBroadcast && liveSyncEnabled) {
-                syncRoomStateToCloud();
-                broadcastEvent({
-                    type: 'NAVIGATE',
-                    senderName: myName,
-                    title: tab.title,
-                    tabs: sharedTabs,
-                    activeTabId
-                });
-            }
-        }
-
-        // ==================== WORKSPACE MODES (WEB / WHITEBOARD / LIVE DOC) ====================
-        function switchWorkspaceMode(mode, shouldBroadcast = true) {
-            currentMode = mode;
-            ['web', 'whiteboard', 'notes'].forEach(m => {
-                document.getElementById(`view-${m}`).classList.add('hidden');
-                document.getElementById(`mode-${m}`).className = 'px-2.5 py-1 rounded-lg text-slate-300 hover:text-white flex items-center space-x-1.5 transition';
-            });
-            document.getElementById(`view-${mode}`).classList.remove('hidden');
-            document.getElementById(`mode-${mode}`).className = 'px-2.5 py-1 rounded-lg bg-blue-600 text-white flex items-center space-x-1.5 transition';
-
-            if (mode === 'whiteboard') resizeCanvas('whiteboard-canvas');
-            if (shouldBroadcast && liveSyncEnabled) {
-                broadcastEvent({ type: 'MODE_SWITCH', mode });
-            }
-        }
-
-        // ==================== WHITEBOARD & SCREEN ANNOTATION CANVASES ====================
+        // ==================== COLLABORATIVE WHITEBOARD & SCREEN ANNOTATIONS ====================
         let wbColor = '#0f172a';
         let wbSize = 3;
-        let annColor = '#ef4444';
-        let annotationActive = false;
+        let annotateColor = '#ef4444';
+        let isAnnotatingScreen = false;
 
-        function setWbColor(color, size = 3) {
-            wbColor = color;
-            wbSize = size;
+        function initCanvases() {
+            setupDrawableCanvas('whiteboard-canvas', () => ({ color: wbColor, size: wbSize }), 'WB_STROKE');
+            setupDrawableCanvas('screen-annotation-canvas', () => ({ color: annotateColor, size: 4 }), 'ANNOTATE_STROKE');
+            window.addEventListener('resize', () => {
+                resizeCanvasToContainer('whiteboard-canvas');
+                resizeCanvasToContainer('screen-annotation-canvas');
+            });
         }
 
-        function setAnnotationColor(color) {
-            annColor = color;
-        }
-
-        function toggleScreenAnnotate() {
-            annotationActive = !annotationActive;
-            const canvas = document.getElementById('screen-annotation-canvas');
-            const toolbar = document.getElementById('annotation-toolbar');
-            const btn = document.getElementById('annotate-overlay-btn');
-
-            if (annotationActive) {
-                canvas.classList.remove('hidden');
-                toolbar.classList.remove('hidden');
-                btn.classList.add('bg-rose-50', 'border-rose-400', 'text-rose-700');
-                resizeCanvas('screen-annotation-canvas');
-            } else {
-                canvas.classList.add('hidden');
-                toolbar.classList.add('hidden');
-                btn.classList.remove('bg-rose-50', 'border-rose-400', 'text-rose-700');
-            }
-        }
-
-        function clearAnnotationCanvas() {
-            const c = document.getElementById('screen-annotation-canvas');
-            c.getContext('2d').clearRect(0, 0, c.width, c.height);
-        }
-
-        function clearWhiteboard(shouldBroadcast) {
-            const c = document.getElementById('whiteboard-canvas');
-            c.getContext('2d').clearRect(0, 0, c.width, c.height);
-            if (shouldBroadcast) broadcastEvent({ type: 'CLEAR_BOARD' });
-        }
-
-        function resizeCanvas(id) {
-            const canvas = document.getElementById(id);
+        function resizeCanvasToContainer(canvasId) {
+            const canvas = document.getElementById(canvasId);
             if (!canvas || !canvas.parentElement) return;
             const rect = canvas.parentElement.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
@@ -1125,68 +1209,48 @@
             }
         }
 
-        function initCanvases() {
-            setupDrawingCanvas('whiteboard-canvas', 'wb', () => wbColor, () => wbSize);
-            setupDrawingCanvas('screen-annotation-canvas', 'ann', () => annColor, () => 4);
-            window.addEventListener('resize', () => {
-                resizeCanvas('whiteboard-canvas');
-                resizeCanvas('screen-annotation-canvas');
-            });
-        }
-
-        function setupDrawingCanvas(canvasId, targetKey, getColor, getSize) {
+        function setupDrawableCanvas(canvasId, getStyleFn, eventType) {
             const canvas = document.getElementById(canvasId);
-            const ctx = canvas.getContext('2d');
             let drawing = false;
-            let lastX = 0;
-            let lastY = 0;
+            let lastNormX = 0;
+            let lastNormY = 0;
 
-            const getCoords = (e) => {
+            const getNormCoords = (e) => {
                 const rect = canvas.getBoundingClientRect();
                 const clientX = e.touches ? e.touches[0].clientX : e.clientX;
                 const clientY = e.touches ? e.touches[0].clientY : e.clientY;
                 return {
-                    x: clientX - rect.left,
-                    y: clientY - rect.top
+                    x: (clientX - rect.left) / rect.width,
+                    y: (clientY - rect.top) / rect.height
                 };
             };
 
             const startDraw = (e) => {
                 drawing = true;
-                const pos = getCoords(e);
-                lastX = pos.x;
-                lastY = pos.y;
+                const pos = getNormCoords(e);
+                lastNormX = pos.x;
+                lastNormY = pos.y;
             };
 
             const moveDraw = (e) => {
                 if (!drawing) return;
-                e.preventDefault();
-                const pos = getCoords(e);
-                const color = getColor();
-                const size = getSize();
+                if (e.cancelable) e.preventDefault();
+                const pos = getNormCoords(e);
+                const style = getStyleFn();
 
-                ctx.strokeStyle = color;
-                ctx.lineWidth = size;
-                ctx.lineCap = 'round';
-                ctx.beginPath();
-                ctx.moveTo(lastX, lastY);
-                ctx.lineTo(pos.x, pos.y);
-                ctx.stroke();
-
-                // Broadcast normalized coordinates (0..1) so it works across different screen sizes
+                drawLineOnCanvas(canvasId, lastNormX, lastNormY, pos.x, pos.y, style.color, style.size);
                 broadcastEvent({
-                    type: 'DRAW_STROKE',
-                    target: targetKey,
-                    x0: lastX / canvas.width,
-                    y0: lastY / canvas.height,
-                    x1: pos.x / canvas.width,
-                    y1: pos.y / canvas.height,
-                    color,
-                    size
+                    type: eventType,
+                    x0: lastNormX,
+                    y0: lastNormY,
+                    x1: pos.x,
+                    y1: pos.y,
+                    color: style.color,
+                    size: style.size
                 });
 
-                lastX = pos.x;
-                lastY = pos.y;
+                lastNormX = pos.x;
+                lastNormY = pos.y;
             };
 
             const endDraw = () => { drawing = false; };
@@ -1197,60 +1261,99 @@
 
             canvas.addEventListener('touchstart', startDraw, { passive: false });
             canvas.addEventListener('touchmove', moveDraw, { passive: false });
-            canvas.addEventListener('touchend', endDraw);
+            window.addEventListener('touchend', endDraw);
         }
 
-        function drawRemoteStroke(targetKey, x0, y0, x1, y1, color, size) {
-            const id = targetKey === 'wb' ? 'whiteboard-canvas' : 'screen-annotation-canvas';
-            const canvas = document.getElementById(id);
+        function drawLineOnCanvas(canvasId, x0, y0, x1, y1, color, size) {
+            const canvas = document.getElementById(canvasId);
             if (!canvas) return;
-            if (canvas.width === 0) resizeCanvas(id);
+            if (canvas.width === 0) resizeCanvasToContainer(canvasId);
             const ctx = canvas.getContext('2d');
-            ctx.strokeStyle = color;
-            ctx.lineWidth = size;
-            ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(x0 * canvas.width, y0 * canvas.height);
             ctx.lineTo(x1 * canvas.width, y1 * canvas.height);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = size;
+            ctx.lineCap = 'round';
             ctx.stroke();
         }
 
-        // ==================== LIVE CURSORS ====================
+        function setWbColor(color, size = 3) {
+            wbColor = color;
+            wbSize = size;
+        }
+
+        function clearWhiteboard(shouldBroadcast = true) {
+            const canvas = document.getElementById('whiteboard-canvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (shouldBroadcast) broadcastEvent({ type: 'WB_CLEAR' });
+        }
+
+        function toggleScreenAnnotate() {
+            isAnnotatingScreen = !isAnnotatingScreen;
+            const canvas = document.getElementById('screen-annotation-canvas');
+            const toolbar = document.getElementById('annotation-toolbar');
+            const btn = document.getElementById('annotate-overlay-btn');
+
+            if (isAnnotatingScreen) {
+                canvas.classList.remove('hidden');
+                toolbar.classList.remove('hidden');
+                resizeCanvasToContainer('screen-annotation-canvas');
+                btn.classList.add('bg-rose-50', 'border-rose-400', 'text-rose-700');
+                showToast('Screen Annotation ON — draw directly over the webpage!');
+            } else {
+                canvas.classList.add('hidden');
+                toolbar.classList.add('hidden');
+                btn.classList.remove('bg-rose-50', 'border-rose-400', 'text-rose-700');
+            }
+        }
+
+        function setAnnotationColor(color) {
+            annotateColor = color;
+        }
+
+        function clearAnnotationCanvas() {
+            const canvas = document.getElementById('screen-annotation-canvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // ==================== LIVE REMOTE CURSORS ====================
         let lastCursorSent = 0;
         document.getElementById('stage-container').addEventListener('mousemove', (e) => {
             const now = Date.now();
-            if (now - lastCursorSent < 70 || !roomCode) return;
+            if (now - lastCursorSent < 75 || !roomCode) return;
             lastCursorSent = now;
+
             const rect = e.currentTarget.getBoundingClientRect();
-            broadcastEvent({
-                type: 'CURSOR',
-                senderName: myName,
-                senderRole: myRole,
-                xPct: (e.clientX - rect.left) / rect.width,
-                yPct: (e.clientY - rect.top) / rect.height
-            });
+            const x = (e.clientX - rect.left) / rect.width;
+            const y = (e.clientY - rect.top) / rect.height;
+            broadcastEvent({ type: 'CURSOR', x, y });
         });
 
-        function updateRemoteCursor(id, name, role, xPct, yPct) {
+        function renderRemoteCursor(senderId, name, role, normX, normY) {
             const layer = document.getElementById('remote-cursors-layer');
-            let el = document.getElementById(`cursor-${id}`);
-            if (!el) {
-                el = document.createElement('div');
-                el.id = `cursor-${id}`;
-                el.className = 'absolute transition-all duration-75 flex items-center space-x-1';
-                el.innerHTML = `
-                    <i class="fa-solid fa-arrow-pointer ${role === 'teacher' ? 'text-blue-600' : 'text-emerald-600'} text-sm drop-shadow"></i>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow ${role === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600'}">${name}</span>
+            let cursorEl = document.getElementById(`cursor-${senderId}`);
+            if (!cursorEl) {
+                cursorEl = document.createElement('div');
+                cursorEl.id = `cursor-${senderId}`;
+                cursorEl.className = 'absolute transition-all duration-75 flex items-start space-x-1';
+                const badgeColor = role === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600';
+                cursorEl.innerHTML = `
+                    <i class="fa-solid fa-arrow-pointer text-sm ${role === 'teacher' ? 'text-blue-600' : 'text-emerald-600'} drop-shadow"></i>
+                    <span class="${badgeColor} text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow whitespace-nowrap">${name}</span>
                 `;
-                layer.appendChild(el);
+                layer.appendChild(cursorEl);
             }
-            el.style.left = `${Math.min(95, Math.max(0, xPct * 100))}%`;
-            el.style.top = `${Math.min(95, Math.max(0, yPct * 100))}%`;
+            cursorEl.style.left = `${normX * 100}%`;
+            cursorEl.style.top = `${normY * 100}%`;
         }
 
         // ==================== LIVE DOC, CHAT & REACTIONS ====================
         let docSyncTimeout = null;
         function handleDocInput() {
+            saveSessionToBrowser();
             clearTimeout(docSyncTimeout);
             docSyncTimeout = setTimeout(() => {
                 broadcastEvent({
@@ -1264,7 +1367,23 @@
             const editor = document.getElementById('shared-doc-editor');
             editor.select();
             document.execCommand('copy');
-            showToast('Notes copied to clipboard');
+            showToast('Shared notes copied to clipboard!');
+        }
+
+        function renderParticipants() {
+            const list = document.getElementById('participants-list');
+            list.innerHTML = '';
+            participants.forEach((info) => {
+                const isTeacher = info.role === 'teacher';
+                list.innerHTML += `
+                    <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        isTeacher ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
+                    }">
+                        <span class="w-1.5 h-1.5 rounded-full ${isTeacher ? 'bg-blue-600' : 'bg-emerald-600'}"></span>
+                        <span>${info.name}</span>
+                    </span>
+                `;
+            });
         }
 
         function handleChatSubmit(e) {
@@ -1272,55 +1391,63 @@
             const input = document.getElementById('chat-input');
             const text = input.value.trim();
             if (!text) return;
-            input.value = '';
 
             appendChatMessage(myName, text, myRole, true);
-            broadcastEvent({
-                type: 'CHAT',
-                senderName: myName,
-                senderRole: myRole,
-                text
-            });
+            broadcastEvent({ type: 'CHAT', text });
+            input.value = '';
         }
 
-        function appendChatMessage(sender, text, role, isSelf = false) {
-            const box = document.getElementById('chat-messages');
+        function appendChatMessage(sender, text, role, isMe = false) {
+            const feed = document.getElementById('chat-messages');
             const div = document.createElement('div');
 
             if (role === 'system') {
-                div.className = 'text-center text-[11px] text-slate-400 bg-slate-100 rounded-lg py-1 px-2';
+                div.className = 'text-center text-[11px] text-slate-400 bg-slate-100 py-1 px-2.5 rounded-full mx-auto w-fit';
                 div.textContent = text;
             } else {
-                div.className = `flex flex-col ${isSelf ? 'items-end' : 'items-start'}`;
-                const roleTag = role === 'teacher' ? 'Teacher' : 'Student';
-                // Auto-link URLs in chat so participants can click to open in shared browser
-                const formattedText = text.replace(/(https?:\/\/[^\s]+)/g, (url) =>
-                    `<button onclick="navigateActiveTab('${url}', 'Shared Link')" class="underline font-semibold text-left break-all">${url}</button>`
+                const urlRegex = /(https?:\/\/[^\s]+)/g;
+                const formattedText = text.replace(urlRegex, (url) =>
+                    `<a href="#" onclick="navigateActiveTab('${url}', 'Shared Link'); return false;" class="underline font-semibold break-all">${url}</a>`
                 );
 
+                div.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
                 div.innerHTML = `
-                    <span class="text-[10px] text-slate-400 mb-0.5 px-1">${sender} • ${roleTag}</span>
-                    <div class="px-3 py-2 rounded-2xl max-w-[85%] text-xs leading-relaxed ${
-                        isSelf ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-slate-100 text-slate-800 rounded-bl-xs'
-                    }">${formattedText}</div>
+                    <span class="text-[10px] font-semibold text-slate-400 mb-0.5 px-1">${sender} • ${role === 'teacher' ? 'Teacher' : 'Student'}</span>
+                    <div class="px-3 py-2 rounded-2xl text-xs max-w-[85%] leading-relaxed ${
+                        isMe ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-slate-100 text-slate-800 rounded-bl-xs'
+                    }">
+                        ${formattedText}
+                    </div>
                 `;
             }
-            box.appendChild(div);
-            box.scrollTop = box.scrollHeight;
+
+            feed.appendChild(div);
+            feed.scrollTop = feed.scrollHeight;
         }
 
         function sendReaction(emoji) {
-            showFloatingReaction(emoji, myName);
-            broadcastEvent({ type: 'REACTION', emoji, senderName: myName });
+            showFloatingReaction(myName, emoji);
+            appendChatMessage(myName, `reacted ${emoji}`, myRole, true);
+            broadcastEvent({ type: 'REACTION', emoji });
         }
 
-        function showFloatingReaction(emoji, senderName) {
+        function showFloatingReaction(sender, emoji) {
             const stage = document.getElementById('stage-container');
-            const bubble = document.createElement('div');
-            bubble.className = 'pointer-events-none absolute bottom-12 right-12 z-50 bg-white/95 border border-slate-200 shadow-lg rounded-full px-3 py-1.5 flex items-center space-x-1.5 text-sm animate-bounce';
-            bubble.innerHTML = `<span class="text-xl">${emoji}</span><span class="text-xs font-semibold text-slate-700">${senderName}</span>`;
-            stage.appendChild(bubble);
-            setTimeout(() => bubble.remove(), 2200);
+            const badge = document.createElement('div');
+            badge.className = 'fixed bottom-20 right-10 z-50 bg-white border border-slate-200 shadow-xl px-4 py-2 rounded-full text-sm font-bold flex items-center space-x-2 animate-bounce';
+            badge.innerHTML = `<span class="text-xl">${emoji}</span><span class="text-slate-700">${sender}</span>`;
+            stage.appendChild(badge);
+            setTimeout(() => badge.remove(), 2500);
+        }
+
+        function copyRoomInvite() {
+            const temp = document.createElement('input');
+            temp.value = roomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Room Code "${roomCode}" copied! Share it with your student/teacher.`);
         }
 
         function toggleSidebar() {
@@ -1333,35 +1460,34 @@
             const t = document.getElementById('toast');
             t.textContent = msg;
             t.classList.remove('hidden');
-            setTimeout(() => t.classList.add('hidden'), 2400);
+            setTimeout(() => t.classList.add('hidden'), 2600);
         }
 
-        // Expose functions called from inline HTML handlers to global window scope
         Object.assign(window, {
-            generateRandomRoomCode,
-            selectRole,
             handleJoinRoom,
+            selectRole,
+            generateRandomRoomCode,
+            createNewTab,
+            switchTab,
+            closeTab,
+            handleAddressSubmit,
+            navigateActiveTab,
+            goToLaunchpad,
+            reloadCurrentFrame,
+            switchWorkspaceMode,
             toggleFollowSync,
             copyRoomInvite,
             toggleSidebar,
             leaveRoom,
-            goToLaunchpad,
-            reloadCurrentFrame,
-            handleAddressSubmit,
-            switchWorkspaceMode,
-            createNewTab,
-            selectTab,
-            closeTab,
-            navigateActiveTab,
             toggleScreenAnnotate,
             setAnnotationColor,
             clearAnnotationCanvas,
             setWbColor,
             clearWhiteboard,
-            copySharedDoc,
             handleDocInput,
-            sendReaction,
-            handleChatSubmit
+            copySharedDoc,
+            handleChatSubmit,
+            sendReaction
         });
     </script>
 </body>
