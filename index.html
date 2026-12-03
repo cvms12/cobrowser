@@ -215,28 +215,32 @@
                 <!-- Quick Bookmark & Embed Helper Strip -->
                 <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex items-center justify-between text-xs text-slate-600 gap-2 overflow-x-auto no-scrollbar">
                     <div class="flex items-center space-x-2 flex-shrink-0">
-                        <span class="font-semibold text-slate-400">Quick Launch:</span>
+                        <span class="font-semibold text-slate-400">Co-Play & Launch:</span>
+                        <button onclick="openCoPlayGame('chess')" class="px-2.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold">
+                            <i class="fa-solid fa-chess-knight mr-1"></i>Co-Play Chess
+                        </button>
+                        <button onclick="openCoPlayGame('tictactoe')" class="px-2.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-800 font-semibold">
+                            <i class="fa-solid fa-hashtag mr-1"></i>Tic-Tac-Toe
+                        </button>
                         <button onclick="navigateActiveTab('https://phet.colorado.edu/sims/html/build-an-atom/latest/build-an-atom_en.html', 'PhET Atom Sim')" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium">
-                            <i class="fa-solid fa-atom mr-1"></i>PhET Science Sim
+                            <i class="fa-solid fa-atom mr-1"></i>PhET Sim
                         </button>
                         <button onclick="navigateActiveTab('https://www.desmos.com/calculator', 'Desmos Graphing')" class="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">
-                            <i class="fa-solid fa-chart-line mr-1"></i>Desmos Graph
-                        </button>
-                        <button onclick="navigateActiveTab('https://en.wikipedia.org/wiki/Solar_System', 'Wikipedia Study')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">
-                            <i class="fa-brands fa-wikipedia-w mr-1"></i>Wikipedia
-                        </button>
-                        <button onclick="navigateActiveTab('https://lichess.org/training', 'Chess Puzzles')" class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium">
-                            <i class="fa-solid fa-chess-knight mr-1"></i>Chess Game
+                            <i class="fa-solid fa-chart-line mr-1"></i>Desmos
                         </button>
                     </div>
                     <div class="flex items-center space-x-2 flex-shrink-0">
+                        <button onclick="toggleLiveScreenShare()" id="screen-share-btn" class="px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition" title="Stream any open tab or game live to everyone in the room">
+                            <i class="fa-solid fa-display"></i>
+                            <span id="screen-share-label">Stream Live Tab</span>
+                        </button>
                         <button onclick="toggleScreenAnnotate()" id="annotate-overlay-btn" class="px-2.5 py-0.5 rounded-full border border-slate-300 hover:border-rose-400 text-slate-700 font-medium flex items-center space-x-1 transition">
                             <i class="fa-solid fa-highlighter text-rose-500"></i>
-                            <span>Annotate Screen</span>
+                            <span>Annotate</span>
                         </button>
                         <a id="open-external-tab-link" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer"
                            class="text-blue-600 hover:underline font-medium flex items-center">
-                            <span>Open in New Tab</span>
+                            <span>External</span>
                             <i class="fa-solid fa-arrow-up-right-from-square ml-1 text-[10px]"></i>
                         </a>
                     </div>
@@ -282,13 +286,13 @@
                             </button>
 
                             <!-- Card 4: Lichess Strategy -->
-                            <button onclick="navigateActiveTab('https://lichess.org/training', 'Lichess Tactics')"
+                            <button onclick="openCoPlayGame('chess')"
                                     class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition text-left group">
                                 <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
                                     <i class="fa-solid fa-chess"></i>
                                 </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Lichess Strategy & Puzzles</h3>
-                                <p class="text-xs text-slate-500 mt-1">Solve chess puzzles and play board games side-by-side.</p>
+                                <h3 class="font-bold text-slate-900 text-sm">Live Co-Play Chess</h3>
+                                <p class="text-xs text-slate-500 mt-1">Play on the exact same board together — every move syncs live!</p>
                             </button>
 
                             <!-- Card 5: Collaborative Whiteboard -->
@@ -313,19 +317,45 @@
                         </div>
 
                         <!-- Helpful Notice about X-Frame-Options -->
-                        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start space-x-3 text-xs text-amber-900">
-                            <i class="fa-solid fa-circle-info text-amber-500 text-base mt-0.5"></i>
+                        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start space-x-3 text-xs text-blue-950">
+                            <i class="fa-solid fa-display text-blue-600 text-base mt-0.5"></i>
                             <div>
-                                <span class="font-bold">Tip for External Websites:</span> Most educational tools (PhET, Desmos, Wikipedia, GeoGebra, Lichess, Archive.org) load directly inside this shared frame. If a commercial site (like Google or YouTube) blocks iframe embedding for security, click <b>"Open in New Tab"</b> in the top-right bar to launch it synced for everyone!
+                                <span class="font-bold">Play & Watch Any Site Together:</span> Open any website in the address bar or click <b>"Stream Live Tab"</b> at the top right to broadcast any external game or restricted site directly into your student/teacher's screen in real time!
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Live Shared Iframe -->
+                <!-- Built-in Co-Play Interactive Game Board (game://chess or game://tictactoe) -->
+                <div id="coplay-game-wrapper" class="hidden flex-grow flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-100 overflow-y-auto">
+                    <div class="bg-white rounded-3xl shadow-lg border border-slate-200 p-5 sm:p-7 max-w-lg w-full text-center space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span id="coplay-game-badge" class="text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-100 text-amber-800">Co-Play Live Board</span>
+                            <button onclick="resetCoPlayGame(true)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1 rounded-lg">
+                                <i class="fa-solid fa-rotate-right mr-1"></i>New Match
+                            </button>
+                        </div>
+                        <h3 id="coplay-game-title" class="text-xl font-bold text-slate-900">Shared Chess Board</h3>
+                        <p id="coplay-game-status" class="text-xs font-semibold text-blue-600">White's Turn — Click a piece, then click destination</p>
+                        <div id="coplay-board-grid" class="mx-auto select-none">
+                            <!-- Board cells rendered dynamically -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Shared Iframe & WebRTC Live Tab Stream -->
                 <div id="iframe-wrapper" class="hidden flex-grow relative w-full h-full bg-white">
                     <iframe id="shared-browser-frame" src="about:blank" class="w-full h-full border-0"
                             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"></iframe>
+
+                    <!-- Live WebRTC Mirrored Tab/Screen Video (Shown when either user streams a tab) -->
+                    <div id="live-stream-overlay" class="hidden absolute inset-0 z-10 bg-slate-950 flex flex-col">
+                        <div class="bg-indigo-600 text-white px-4 py-1.5 text-xs font-semibold flex items-center justify-between">
+                            <span><i class="fa-solid fa-tower-broadcast mr-1.5 animate-pulse"></i><span id="stream-broadcaster-label">Live Shared Screen Stream</span></span>
+                            <button onclick="stopLiveScreenShare()" id="stop-stream-banner-btn" class="bg-white/20 hover:bg-white/30 px-2.5 py-0.5 rounded text-[11px]">Stop Sharing</button>
+                        </div>
+                        <video id="shared-screen-video" autoplay playsinline muted class="w-full h-full object-contain bg-slate-950"></video>
+                    </div>
 
                     <!-- Transparent Screen Annotation Canvas Overlay -->
                     <canvas id="screen-annotation-canvas" class="hidden absolute inset-0 w-full h-full z-20 cursor-crosshair"></canvas>
@@ -610,6 +640,103 @@
                     }
                 });
             });
+
+            // Answer incoming WebRTC video calls when the host streams a live browser tab/game
+            peerInstance.on('call', (call) => {
+                call.answer();
+                call.on('stream', (remoteStream) => {
+                    attachRemoteVideoStream(remoteStream, 'Live Tab Stream');
+                });
+                call.on('close', () => {
+                    hideRemoteVideoStream();
+                });
+            });
+        }
+
+        // ==================== LIVE BROWSER TAB / GAME WEBRTC STREAMING ====================
+        let localDisplayStream = null;
+        let activeMediaCalls = [];
+
+        async function toggleLiveScreenShare() {
+            if (localDisplayStream) {
+                stopLiveScreenShare();
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+                showToast('Live tab streaming is not supported in this browser.');
+                return;
+            }
+            try {
+                localDisplayStream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { cursor: 'always' },
+                    audio: false
+                });
+
+                const btn = document.getElementById('screen-share-btn');
+                btn.className = 'px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition';
+                document.getElementById('screen-share-label').textContent = 'Stop Stream';
+
+                // Show local preview & notify room
+                attachRemoteVideoStream(localDisplayStream, `${myName} is streaming a live tab/game`);
+                broadcastEvent({ type: 'STREAM_STARTED', broadcaster: myName });
+
+                // Call all connected WebRTC peers with the live video stream
+                if (peerInstance && !peerInstance.destroyed) {
+                    if (isHostingRoom) {
+                        studentConnections.forEach((_, remotePeerId) => {
+                            const call = peerInstance.call(remotePeerId, localDisplayStream);
+                            if (call) activeMediaCalls.push(call);
+                        });
+                    } else if (hostConnection && hostConnection.peer) {
+                        const call = peerInstance.call(hostConnection.peer, localDisplayStream);
+                        if (call) activeMediaCalls.push(call);
+                    }
+                }
+
+                localDisplayStream.getVideoTracks()[0].onended = () => {
+                    stopLiveScreenShare();
+                };
+            } catch {
+                showToast('Screen/tab share cancelled.');
+            }
+        }
+
+        function stopLiveScreenShare() {
+            if (localDisplayStream) {
+                localDisplayStream.getTracks().forEach(t => t.stop());
+                localDisplayStream = null;
+            }
+            activeMediaCalls.forEach(c => { try { c.close(); } catch {} });
+            activeMediaCalls = [];
+
+            const btn = document.getElementById('screen-share-btn');
+            if (btn) {
+                btn.className = 'px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition';
+                document.getElementById('screen-share-label').textContent = 'Stream Live Tab';
+            }
+            hideRemoteVideoStream();
+            broadcastEvent({ type: 'STREAM_STOPPED' });
+        }
+
+        function attachRemoteVideoStream(stream, labelText) {
+            if (currentMode !== 'web') switchWorkspaceMode('web', false);
+            document.getElementById('launchpad-view').classList.add('hidden');
+            document.getElementById('coplay-game-wrapper').classList.add('hidden');
+            document.getElementById('iframe-wrapper').classList.remove('hidden');
+
+            const overlay = document.getElementById('live-stream-overlay');
+            const video = document.getElementById('shared-screen-video');
+            document.getElementById('stream-broadcaster-label').textContent = labelText;
+            video.srcObject = stream;
+            overlay.classList.remove('hidden');
+        }
+
+        function hideRemoteVideoStream() {
+            const overlay = document.getElementById('live-stream-overlay');
+            const video = document.getElementById('shared-screen-video');
+            if (video) video.srcObject = null;
+            if (overlay) overlay.classList.add('hidden');
+            loadActiveTabIntoViewport(false);
         }
 
         // ==================== COBROWSER STATE & PERSISTENT SESSION ====================
@@ -1005,7 +1132,171 @@
                     showFloatingReaction(data.senderName, data.emoji);
                     appendChatMessage(data.senderName, `reacted ${data.emoji}`, data.role);
                     break;
+
+                case 'STREAM_STARTED':
+                    showToast(`${data.broadcaster} started streaming a live tab/game!`);
+                    break;
+
+                case 'STREAM_STOPPED':
+                    hideRemoteVideoStream();
+                    break;
+
+                case 'COPLAY_STATE':
+                    applyRemoteCoPlayState(data.gameType, data.boardState, data.turn, data.statusText);
+                    break;
             }
+        }
+
+        // ==================== BUILT-IN CO-PLAY MULTIPLAYER GAMES (SAME SCREEN) ====================
+        let coplayType = 'chess';
+        let chessBoard = [];
+        let chessTurn = 'w';
+        let selectedChessCell = null;
+        let tttBoard = Array(9).fill('');
+        let tttTurn = 'X';
+
+        const INITIAL_CHESS = [
+            ['♜','♞','♝','♛','♚','♝','♞','♜'],
+            ['♟','♟','♟','♟','♟','♟','♟','♟'],
+            ['','','','','','','',''],
+            ['','','','','','','',''],
+            ['','','','','','','',''],
+            ['','','','','','','',''],
+            ['♙','♙','♙','♙','♙','♙','♙','♙'],
+            ['♖','♘','♗','♕','♔','♗','♘','♖']
+        ];
+
+        function openCoPlayGame(type) {
+            coplayType = type;
+            if (type === 'chess') {
+                resetCoPlayGame(false);
+                navigateActiveTab('game://chess', 'Co-Play Chess');
+            } else {
+                resetCoPlayGame(false);
+                navigateActiveTab('game://tictactoe', 'Co-Play Tic-Tac-Toe');
+            }
+            broadcastCoPlayState();
+        }
+
+        function resetCoPlayGame(shouldBroadcast = true) {
+            selectedChessCell = null;
+            if (coplayType === 'chess') {
+                chessBoard = INITIAL_CHESS.map(r => [...r]);
+                chessTurn = 'w';
+            } else {
+                tttBoard = Array(9).fill('');
+                tttTurn = 'X';
+            }
+            renderCoPlayBoard();
+            if (shouldBroadcast) broadcastCoPlayState();
+        }
+
+        function broadcastCoPlayState() {
+            broadcastEvent({
+                type: 'COPLAY_STATE',
+                gameType: coplayType,
+                boardState: coplayType === 'chess' ? chessBoard : tttBoard,
+                turn: coplayType === 'chess' ? chessTurn : tttTurn,
+                statusText: document.getElementById('coplay-game-status')?.textContent || ''
+            });
+        }
+
+        function applyRemoteCoPlayState(gameType, boardState, turn, statusText) {
+            coplayType = gameType;
+            if (gameType === 'chess') {
+                chessBoard = boardState;
+                chessTurn = turn;
+            } else {
+                tttBoard = boardState;
+                tttTurn = turn;
+            }
+            renderCoPlayBoard(statusText);
+        }
+
+        function renderCoPlayBoard(overrideStatus = null) {
+            const grid = document.getElementById('coplay-board-grid');
+            const titleEl = document.getElementById('coplay-game-title');
+            const statusEl = document.getElementById('coplay-game-status');
+            if (!grid) return;
+
+            if (coplayType === 'chess') {
+                titleEl.textContent = 'Live Shared Chess (Teacher vs Student)';
+                statusEl.textContent = overrideStatus || (chessTurn === 'w' ? "White's Turn (♙) — Click piece then target square" : "Black's Turn (♟) — Click piece then target square");
+                grid.className = 'grid grid-cols-8 border-2 border-slate-800 rounded-xl overflow-hidden w-72 h-72 sm:w-80 sm:h-80 mx-auto shadow-md';
+                grid.innerHTML = '';
+
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const isDark = (r + c) % 2 === 1;
+                        const isSelected = selectedChessCell && selectedChessCell.r === r && selectedChessCell.c === c;
+                        const cell = document.createElement('button');
+                        cell.className = `flex items-center justify-center text-2xl sm:text-3xl transition ${
+                            isSelected ? 'bg-amber-300' : (isDark ? 'bg-slate-600 text-white' : 'bg-slate-100 text-slate-900')
+                        } hover:opacity-90`;
+                        cell.textContent = chessBoard[r][c];
+                        cell.onclick = () => handleChessClick(r, c);
+                        grid.appendChild(cell);
+                    }
+                }
+            } else {
+                titleEl.textContent = 'Live Shared Tic-Tac-Toe';
+                const winner = checkTttWinner();
+                statusEl.textContent = overrideStatus || (winner ? `Winner: ${winner}! Click New Match` : `Player ${tttTurn}'s Turn — Click any square`);
+                grid.className = 'grid grid-cols-3 gap-2 w-64 h-64 mx-auto';
+                grid.innerHTML = '';
+
+                tttBoard.forEach((val, idx) => {
+                    const cell = document.createElement('button');
+                    cell.className = `rounded-2xl border-2 border-slate-200 bg-slate-50 hover:bg-blue-50 text-4xl font-extrabold flex items-center justify-center transition ${
+                        val === 'X' ? 'text-blue-600' : 'text-rose-600'
+                    }`;
+                    cell.textContent = val;
+                    cell.onclick = () => handleTttClick(idx);
+                    grid.appendChild(cell);
+                });
+            }
+        }
+
+        function handleChessClick(r, c) {
+            const piece = chessBoard[r][c];
+            const isWhitePiece = '♙♖♘♗♕♔'.includes(piece) && piece !== '';
+            const isBlackPiece = '♟♜♞♝♛♚'.includes(piece) && piece !== '';
+
+            if (!selectedChessCell) {
+                if ((chessTurn === 'w' && isWhitePiece) || (chessTurn === 'b' && isBlackPiece)) {
+                    selectedChessCell = { r, c };
+                    renderCoPlayBoard();
+                }
+            } else {
+                if (selectedChessCell.r === r && selectedChessCell.c === c) {
+                    selectedChessCell = null;
+                    renderCoPlayBoard();
+                    return;
+                }
+                // Move piece
+                chessBoard[r][c] = chessBoard[selectedChessCell.r][selectedChessCell.c];
+                chessBoard[selectedChessCell.r][selectedChessCell.c] = '';
+                selectedChessCell = null;
+                chessTurn = chessTurn === 'w' ? 'b' : 'w';
+                renderCoPlayBoard();
+                broadcastCoPlayState();
+            }
+        }
+
+        function handleTttClick(idx) {
+            if (tttBoard[idx] || checkTttWinner()) return;
+            tttBoard[idx] = tttTurn;
+            tttTurn = tttTurn === 'X' ? 'O' : 'X';
+            renderCoPlayBoard();
+            broadcastCoPlayState();
+        }
+
+        function checkTttWinner() {
+            const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+            for (const [a,b,c] of lines) {
+                if (tttBoard[a] && tttBoard[a] === tttBoard[b] && tttBoard[a] === tttBoard[c]) return tttBoard[a];
+            }
+            return tttBoard.every(Boolean) ? 'Draw' : null;
         }
 
         // ==================== SHARED BROWSER TABS & NAVIGATION ====================
@@ -1120,6 +1411,7 @@
 
             const addressInput = document.getElementById('address-bar-input');
             const launchpad = document.getElementById('launchpad-view');
+            const coplayWrap = document.getElementById('coplay-game-wrapper');
             const iframeWrap = document.getElementById('iframe-wrapper');
             const frame = document.getElementById('shared-browser-frame');
             const extLink = document.getElementById('open-external-tab-link');
@@ -1127,11 +1419,21 @@
             if (tab.url === 'home://launchpad') {
                 addressInput.value = '';
                 launchpad.classList.remove('hidden');
+                coplayWrap.classList.add('hidden');
                 iframeWrap.classList.add('hidden');
                 extLink.href = 'https://en.wikipedia.org';
+            } else if (tab.url.startsWith('game://')) {
+                addressInput.value = tab.url;
+                launchpad.classList.add('hidden');
+                iframeWrap.classList.add('hidden');
+                coplayWrap.classList.remove('hidden');
+                coplayType = tab.url.includes('tictactoe') ? 'tictactoe' : 'chess';
+                if (chessBoard.length === 0) resetCoPlayGame(false);
+                else renderCoPlayBoard();
             } else {
                 addressInput.value = tab.url;
                 launchpad.classList.add('hidden');
+                coplayWrap.classList.add('hidden');
                 iframeWrap.classList.remove('hidden');
                 if (frame.src !== tab.url) {
                     frame.src = tab.url;
@@ -1487,7 +1789,11 @@
             handleDocInput,
             copySharedDoc,
             handleChatSubmit,
-            sendReaction
+            sendReaction,
+            toggleLiveScreenShare,
+            stopLiveScreenShare,
+            openCoPlayGame,
+            resetCoPlayGame
         });
     </script>
 </body>
