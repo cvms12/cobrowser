@@ -350,11 +350,25 @@
 
                     <!-- Live WebRTC Mirrored Tab/Screen Video (Shown when either user streams a tab) -->
                     <div id="live-stream-overlay" class="hidden absolute inset-0 z-10 bg-slate-950 flex flex-col">
-                        <div class="bg-indigo-600 text-white px-4 py-1.5 text-xs font-semibold flex items-center justify-between">
-                            <span><i class="fa-solid fa-tower-broadcast mr-1.5 animate-pulse"></i><span id="stream-broadcaster-label">Live Shared Screen Stream</span></span>
-                            <button onclick="stopLiveScreenShare()" id="stop-stream-banner-btn" class="bg-white/20 hover:bg-white/30 px-2.5 py-0.5 rounded text-[11px]">Stop Sharing</button>
+                        <div class="bg-indigo-600 text-white px-4 py-1.5 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center space-x-2">
+                                <span><i class="fa-solid fa-tower-broadcast mr-1.5 animate-pulse"></i><span id="stream-broadcaster-label">Live Shared Screen Stream</span></span>
+                                <span id="remote-control-badge" class="hidden bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide">
+                                    <i class="fa-solid fa-computer-mouse mr-1"></i>Remote Control Active
+                                </span>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button onclick="toggleRemoteControlGrant()" id="grant-control-btn" class="hidden bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-0.5 rounded text-[11px] font-bold transition">
+                                    <i class="fa-solid fa-hand-pointer mr-1"></i>Grant Student Control
+                                </button>
+                                <button onclick="stopLiveScreenShare()" id="stop-stream-banner-btn" class="bg-white/20 hover:bg-white/30 px-2.5 py-0.5 rounded text-[11px]">Stop Sharing</button>
+                            </div>
                         </div>
-                        <video id="shared-screen-video" autoplay playsinline muted class="w-full h-full object-contain bg-slate-950"></video>
+                        <div id="stream-video-stage" class="relative flex-grow w-full h-full overflow-hidden flex items-center justify-center">
+                            <video id="shared-screen-video" autoplay playsinline muted class="w-full h-full object-contain bg-slate-950"></video>
+                            <!-- Interactive Remote Control Overlay Layer (Captures student clicks/keys & renders live click ripples) -->
+                            <div id="remote-control-layer" tabindex="0" class="hidden absolute inset-0 z-20 cursor-pointer focus:outline-none"></div>
+                        </div>
                     </div>
 
                     <!-- Transparent Screen Annotation Canvas Overlay -->
@@ -656,6 +670,8 @@
         // ==================== LIVE BROWSER TAB / GAME WEBRTC STREAMING ====================
         let localDisplayStream = null;
         let activeMediaCalls = [];
+        let isStreamBroadcaster = false;
+        let remoteControlGranted = false;
 
         async function toggleLiveScreenShare() {
             if (localDisplayStream) {
@@ -671,13 +687,15 @@
                     video: { cursor: 'always' },
                     audio: false
                 });
+                isStreamBroadcaster = true;
+                remoteControlGranted = false;
 
                 const btn = document.getElementById('screen-share-btn');
                 btn.className = 'px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition';
                 document.getElementById('screen-share-label').textContent = 'Stop Stream';
 
                 // Show local preview & notify room
-                attachRemoteVideoStream(localDisplayStream, `${myName} is streaming a live tab/game`);
+                attachRemoteVideoStream(localDisplayStream, `${myName} is streaming a live tab/game`, true);
                 broadcastEvent({ type: 'STREAM_STARTED', broadcaster: myName });
 
                 // Call all connected WebRTC peers with the live video stream
@@ -706,6 +724,8 @@
                 localDisplayStream.getTracks().forEach(t => t.stop());
                 localDisplayStream = null;
             }
+            isStreamBroadcaster = false;
+            remoteControlGranted = false;
             activeMediaCalls.forEach(c => { try { c.close(); } catch {} });
             activeMediaCalls = [];
 
@@ -718,7 +738,7 @@
             broadcastEvent({ type: 'STREAM_STOPPED' });
         }
 
-        function attachRemoteVideoStream(stream, labelText) {
+        function attachRemoteVideoStream(stream, labelText, asBroadcaster = false) {
             if (currentMode !== 'web') switchWorkspaceMode('web', false);
             document.getElementById('launchpad-view').classList.add('hidden');
             document.getElementById('coplay-game-wrapper').classList.add('hidden');
@@ -726,9 +746,21 @@
 
             const overlay = document.getElementById('live-stream-overlay');
             const video = document.getElementById('shared-screen-video');
+            const grantBtn = document.getElementById('grant-control-btn');
+            const stopBtn = document.getElementById('stop-stream-banner-btn');
+
             document.getElementById('stream-broadcaster-label').textContent = labelText;
             video.srcObject = stream;
             overlay.classList.remove('hidden');
+
+            if (asBroadcaster) {
+                grantBtn.classList.remove('hidden');
+                stopBtn.classList.remove('hidden');
+            } else {
+                grantBtn.classList.add('hidden');
+                stopBtn.classList.add('hidden');
+            }
+            updateRemoteControlUI();
         }
 
         function hideRemoteVideoStream() {
@@ -736,308 +768,137 @@
             const video = document.getElementById('shared-screen-video');
             if (video) video.srcObject = null;
             if (overlay) overlay.classList.add('hidden');
+            remoteControlGranted = false;
+            updateRemoteControlUI();
             loadActiveTabIntoViewport(false);
         }
 
-        // ==================== COBROWSER STATE & PERSISTENT SESSION ====================
-        // sessionStorage survives page reloads/refreshes, and automatically clears when the browser/tab closes!
-        const SESSION_STORAGE_KEY = 'cobrowser_active_session_v1';
-        let clientId = 'user_' + Math.random().toString(36).substring(2, 9);
-        let myName = '';
-        let myRole = 'teacher';
-        let roomCode = '';
-        let liveSyncEnabled = true;
-        let channel = null; // Same-browser instant BroadcastChannel
-        let unsubRoom = null;
-        let unsubMembers = null;
-        let unsubEvents = null;
-        let heartbeatInterval = null;
-        const processedEventIds = new Set();
-        const sessionStartTime = Date.now() - 3000;
-        let isApplyingRemote = false;
-
-        let participants = new Map();
-        let sharedTabs = [
-            { id: 'tab-1', title: 'Launchpad', url: 'home://launchpad' }
-        ];
-        let activeTabId = 'tab-1';
-        let currentMode = 'web';
-
-        function saveSessionToBrowser() {
-            if (!roomCode) return;
-            try {
-                sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
-                    clientId,
-                    myName,
-                    myRole,
-                    roomCode,
-                    sharedTabs,
-                    activeTabId,
-                    currentMode,
-                    docText: document.getElementById('shared-doc-editor')?.value || ''
-                }));
-            } catch {}
+        function toggleRemoteControlGrant() {
+            if (!isStreamBroadcaster) return;
+            remoteControlGranted = !remoteControlGranted;
+            updateRemoteControlUI();
+            broadcastEvent({
+                type: 'REMOTE_CONTROL_TOGGLE',
+                granted: remoteControlGranted,
+                byName: myName
+            });
+            showToast(remoteControlGranted
+                ? 'Remote Control GRANTED! Student clicks & keys now appear live.'
+                : 'Remote Control revoked.');
         }
 
-        function clearSavedSession() {
-            try {
-                sessionStorage.removeItem(SESSION_STORAGE_KEY);
-            } catch {}
-        }
+        function updateRemoteControlUI() {
+            const grantBtn = document.getElementById('grant-control-btn');
+            const badge = document.getElementById('remote-control-badge');
+            const controlLayer = document.getElementById('remote-control-layer');
+            if (!grantBtn || !badge || !controlLayer) return;
 
-        // Generate default room code on load, or restore active session if user refreshed the page
-        generateRandomRoomCode();
-        window.addEventListener('DOMContentLoaded', () => {
-            try {
-                const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
-                if (raw) {
-                    const saved = JSON.parse(raw);
-                    if (saved && saved.roomCode && saved.myName) {
-                        clientId = saved.clientId || clientId;
-                        myName = saved.myName;
-                        myRole = saved.myRole || 'teacher';
-                        roomCode = saved.roomCode;
-                        if (Array.isArray(saved.sharedTabs) && saved.sharedTabs.length > 0) {
-                            sharedTabs = saved.sharedTabs;
-                            activeTabId = saved.activeTabId || saved.sharedTabs[0].id;
-                        }
-                        if (typeof saved.docText === 'string') {
-                            document.getElementById('shared-doc-editor').value = saved.docText;
-                        }
-                        document.getElementById('join-name').value = myName;
-                        document.getElementById('join-room-code').value = roomCode;
-                        selectRole(myRole);
-                        enterActiveRoom(true);
-                        if (saved.currentMode && saved.currentMode !== 'web') {
-                            switchWorkspaceMode(saved.currentMode, false);
-                        }
-                    }
-                }
-            } catch {}
-        });
-
-        function generateRandomRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = '';
-            for (let i = 0; i < 6; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            if (isStreamBroadcaster) {
+                grantBtn.innerHTML = remoteControlGranted
+                    ? '<i class="fa-solid fa-ban mr-1"></i>Revoke Control'
+                    : '<i class="fa-solid fa-hand-pointer mr-1"></i>Grant Student Control';
+                grantBtn.className = remoteControlGranted
+                    ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 px-2.5 py-0.5 rounded text-[11px] font-bold transition'
+                    : 'bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-0.5 rounded text-[11px] font-bold transition';
             }
-            document.getElementById('join-room-code').value = code;
-        }
 
-        function selectRole(role) {
-            myRole = role;
-            const tBtn = document.getElementById('role-teacher');
-            const sBtn = document.getElementById('role-student');
-            if (role === 'teacher') {
-                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+            if (remoteControlGranted) {
+                badge.classList.remove('hidden');
+                controlLayer.classList.remove('hidden');
+                if (!isStreamBroadcaster) controlLayer.focus();
             } else {
-                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+                badge.classList.add('hidden');
+                controlLayer.classList.add('hidden');
             }
         }
 
-        async function handleJoinRoom(e) {
-            e.preventDefault();
-            myName = document.getElementById('join-name').value.trim() || 'Guest';
-            roomCode = document.getElementById('join-room-code').value.trim().toUpperCase();
-            if (!roomCode) return;
+        // Capture remote control clicks, wheel scrolls, and keystrokes when student has control
+        (function setupRemoteControlListeners() {
+            const layer = document.getElementById('remote-control-layer');
+            if (!layer) return;
 
-            await enterActiveRoom(false);
-        }
-
-        async function enterActiveRoom(isRestoredSession = false) {
-            document.getElementById('lobby-screen').classList.add('hidden');
-            document.getElementById('header-room-code').textContent = roomCode;
-            document.getElementById('sidebar-room-badge').textContent = `#${roomCode}`;
-
-            // Persist session so refreshing the page keeps you right inside the room
-            saveSessionToBrowser();
-
-            // Register self in room
-            participants.set(clientId, { name: myName, role: myRole, lastSeen: Date.now() });
-            renderParticipants();
-            renderTabs();
-            loadActiveTabIntoViewport(false);
-            initCanvases();
-
-            // Always connect BroadcastChannel for same-browser instant sync
-            if (channel) channel.close();
-            channel = new BroadcastChannel(`cobrowser_room_${roomCode}`);
-            channel.onmessage = (event) => handleIncomingSync(event.data);
-
-            // Connect Global Cross-Browser Web Sync (works between Chrome on Windows/Mac and Fedora Firefox/Chromium!)
-            initCrossBrowserWebSync();
-
-            // Also connect Cloud Room Sync when available
-            await cloudInitPromise;
-            if (cloudReady && currentUser) {
-                connectCloudRoom();
-            } else {
-                broadcastEvent({ type: 'JOIN', name: myName, role: myRole });
-            }
-
-            appendChatMessage(
-                'System',
-                isRestoredSession
-                    ? `${myName} (${myRole}) reconnected to room ${roomCode} after refresh`
-                    : `${myName} (${myRole}) joined room ${roomCode}`,
-                'system'
-            );
-        }
-
-        function connectCloudRoom() {
-            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
-            const membersColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`);
-            const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
-            const myMemberRef = doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId);
-
-            setDoc(myMemberRef, {
-                clientId,
-                name: myName,
-                role: myRole,
-                lastSeen: Date.now()
-            }).catch(() => {});
-
-            if (heartbeatInterval) clearInterval(heartbeatInterval);
-            heartbeatInterval = setInterval(() => {
-                setDoc(myMemberRef, {
-                    clientId,
-                    name: myName,
-                    role: myRole,
-                    lastSeen: Date.now()
-                }, { merge: true }).catch(() => {});
-            }, 10000);
-
-            unsubMembers = onSnapshot(membersColRef, (snapshot) => {
-                const now = Date.now();
-                const freshMap = new Map();
-                freshMap.set(clientId, { name: myName, role: myRole, lastSeen: now });
-                snapshot.forEach((docSnap) => {
-                    const m = docSnap.data();
-                    if (m && m.clientId && (now - (m.lastSeen || 0) < 45000)) {
-                        freshMap.set(m.clientId, { name: m.name, role: m.role, lastSeen: m.lastSeen });
-                    }
-                });
-                participants = freshMap;
-                renderParticipants();
-            });
-
-            unsubRoom = onSnapshot(roomDocRef, (docSnap) => {
-                if (!docSnap.exists()) {
-                    setDoc(roomDocRef, {
-                        tabs: sharedTabs,
-                        activeTabId,
-                        docText: document.getElementById('shared-doc-editor').value,
-                        updatedBy: clientId,
-                        updatedAt: Date.now()
-                    }).catch(() => {});
-                    return;
-                }
-                const state = docSnap.data();
-                if (!state || state.updatedBy === clientId) return;
-
-                if (liveSyncEnabled && Array.isArray(state.tabs) && state.tabs.length > 0) {
-                    sharedTabs = state.tabs;
-                    activeTabId = state.activeTabId || state.tabs[0].id;
-                    renderTabs();
-                    loadActiveTabIntoViewport(false);
-                    saveSessionToBrowser();
-                }
-                if (typeof state.docText === 'string') {
-                    const editor = document.getElementById('shared-doc-editor');
-                    if (editor.value !== state.docText) {
-                        isApplyingRemote = true;
-                        editor.value = state.docText;
-                        isApplyingRemote = false;
-                        saveSessionToBrowser();
-                    }
-                }
-            });
-
-            unsubEvents = onSnapshot(eventsColRef, (snapshot) => {
-                snapshot.docChanges().forEach((change) => {
-                    if (change.type === 'added') {
-                        const evtId = change.doc.id;
-                        if (processedEventIds.has(evtId)) return;
-                        processedEventIds.add(evtId);
-                        const evt = change.doc.data();
-                        if (evt && (evt.createdAt || 0) >= sessionStartTime) {
-                            handleIncomingSync(evt);
-                        }
-                    }
-                });
-            });
-        }
-
-        function leaveRoom() {
-            // Explicitly clear saved session only when user clicks Quit / Leave Room
-            clearSavedSession();
-            if (webReconnectTimer) {
-                clearTimeout(webReconnectTimer);
-                webReconnectTimer = null;
-            }
-            if (peerInstance) {
-                try { peerInstance.destroy(); } catch {}
-                peerInstance = null;
-            }
-            studentConnections.clear();
-            hostConnection = null;
-            webPeerReady = false;
-
-            if (heartbeatInterval) clearInterval(heartbeatInterval);
-            if (unsubRoom) unsubRoom();
-            if (unsubMembers) unsubMembers();
-            if (unsubEvents) unsubEvents();
-            if (cloudReady && roomCode) {
-                deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `cobrowser_members_${roomCode}`, clientId)).catch(() => {});
-            }
-            if (channel) channel.close();
-            participants.clear();
-            roomCode = '';
-            document.getElementById('lobby-screen').classList.remove('hidden');
-            generateRandomRoomCode();
-        }
-
-        function broadcastEvent(payload) {
-            const packet = {
-                ...payload,
-                senderId: clientId,
-                senderName: myName,
-                role: myRole,
-                createdAt: Date.now()
+            const getVideoNormalizedCoords = (clientX, clientY) => {
+                const video = document.getElementById('shared-screen-video');
+                const rect = (video || layer).getBoundingClientRect();
+                return {
+                    x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+                    y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+                };
             };
 
-            if (channel) {
-                try { channel.postMessage(packet); } catch {}
-            }
+            layer.addEventListener('click', (e) => {
+                if (!remoteControlGranted || isStreamBroadcaster) return;
+                layer.focus();
+                const pos = getVideoNormalizedCoords(e.clientX, e.clientY);
+                renderRemoteClickRipple(pos.x, pos.y, myName);
+                broadcastEvent({
+                    type: 'REMOTE_INPUT',
+                    action: 'click',
+                    x: pos.x,
+                    y: pos.y
+                });
+            });
 
-            if (webPeerReady) {
-                if (isHostingRoom) {
-                    studentConnections.forEach((conn) => {
-                        if (conn.open) {
-                            try { conn.send(packet); } catch {}
-                        }
-                    });
-                } else if (hostConnection && hostConnection.open) {
-                    try { hostConnection.send(packet); } catch {}
+            layer.addEventListener('wheel', (e) => {
+                if (!remoteControlGranted || isStreamBroadcaster) return;
+                e.preventDefault();
+                broadcastEvent({
+                    type: 'REMOTE_INPUT',
+                    action: 'scroll',
+                    deltaY: e.deltaY
+                });
+            }, { passive: false });
+
+            layer.addEventListener('keydown', (e) => {
+                if (!remoteControlGranted || isStreamBroadcaster) return;
+                e.preventDefault();
+                broadcastEvent({
+                    type: 'REMOTE_INPUT',
+                    action: 'keydown',
+                    key: e.key
+                });
+            });
+        })();
+
+        function renderRemoteClickRipple(normX, normY, actorName, keyLabel = '') {
+            const stage = document.getElementById('stream-video-stage');
+            if (!stage) return;
+            const marker = document.createElement('div');
+            marker.className = 'pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center';
+            marker.style.left = `${normX * 100}%`;
+            marker.style.top = `${normY * 100}%`;
+            marker.innerHTML = `
+                <span class="w-8 h-8 rounded-full border-4 border-amber-400 bg-amber-400/30 animate-ping absolute"></span>
+                <span class="w-4 h-4 rounded-full bg-amber-400 border-2 border-slate-900 shadow-md"></span>
+                <span class="mt-1 bg-slate-900/90 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shadow">
+                    ${actorName}${keyLabel ? ` [${keyLabel}]` : ' Click'}
+                </span>
+            `;
+            stage.appendChild(marker);
+            setTimeout(() => marker.remove(), 1400);
+        }
+
+        function handleIncomingRemoteInput(data) {
+            if (!remoteControlGranted) return;
+            if (data.action === 'click') {
+                renderRemoteClickRipple(data.x, data.y, data.senderName);
+                // If broadcaster is sharing the current page or same-origin frame, dispatch a real click at those coordinates!
+                if (isStreamBroadcaster) {
+                    const px = data.x * window.innerWidth;
+                    const py = data.y * window.innerHeight;
+                    const targetEl = document.elementFromPoint(px, py);
+                    if (targetEl && targetEl.id !== 'shared-screen-video' && targetEl.id !== 'remote-control-layer') {
+                        targetEl.click();
+                        if (typeof targetEl.focus === 'function') targetEl.focus();
+                    }
                 }
-            }
-
-            if (cloudReady && roomCode) {
-                if (payload.type === 'NAVIGATE' || payload.type === 'DOC_UPDATE' || payload.type === 'SYNC_STATE') {
-                    const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'cobrowser_rooms', roomCode);
-                    setDoc(roomDocRef, {
-                        tabs: sharedTabs,
-                        activeTabId,
-                        docText: document.getElementById('shared-doc-editor').value,
-                        updatedBy: clientId,
-                        updatedAt: Date.now()
-                    }, { merge: true }).catch(() => {});
-                } else if (payload.type !== 'CURSOR') {
-                    const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', `cobrowser_events_${roomCode}`);
-                    addDoc(eventsColRef, { ...packet, serverTs: serverTimestamp() }).catch(() => {});
+            } else if (data.action === 'scroll' && isStreamBroadcaster) {
+                window.scrollBy({ top: data.deltaY, behavior: 'smooth' });
+            } else if (data.action === 'keydown') {
+                renderRemoteClickRipple(0.5, 0.15, data.senderName, data.key);
+                if (isStreamBroadcaster && document.activeElement && ('value' in document.activeElement)) {
+                    if (data.key.length === 1) document.activeElement.value += data.key;
+                    else if (data.key === 'Backspace') document.activeElement.value = document.activeElement.value.slice(0, -1);
                 }
             }
         }
@@ -1143,6 +1004,18 @@
 
                 case 'COPLAY_STATE':
                     applyRemoteCoPlayState(data.gameType, data.boardState, data.turn, data.statusText);
+                    break;
+
+                case 'REMOTE_CONTROL_TOGGLE':
+                    remoteControlGranted = Boolean(data.granted);
+                    updateRemoteControlUI();
+                    showToast(remoteControlGranted
+                        ? `${data.byName} granted you Remote Control! Click or type on the stream.`
+                        : `${data.byName} ended Remote Control.`);
+                    break;
+
+                case 'REMOTE_INPUT':
+                    handleIncomingRemoteInput(data);
                     break;
             }
         }
@@ -1765,6 +1638,198 @@
             setTimeout(() => t.classList.add('hidden'), 2600);
         }
 
+        // ==================== CORE ROOM STATE, SESSION PERSISTENCE & LOBBY ====================
+        let clientId = sessionStorage.getItem('cobrowser_client_id') || ('user-' + Math.random().toString(36).slice(2, 9));
+        sessionStorage.setItem('cobrowser_client_id', clientId);
+
+        let roomCode = '';
+        let myName = '';
+        let myRole = 'teacher';
+        let liveSyncEnabled = true;
+        let currentMode = 'web';
+        let participants = new Map();
+        let sharedTabs = [{ id: 'tab-home', title: 'Launchpad', url: 'home://launchpad' }];
+        let activeTabId = 'tab-home';
+        let localChannel = null;
+        let cloudUnsubscribes = [];
+
+        function saveSessionToBrowser() {
+            if (!roomCode) return;
+            sessionStorage.setItem('cobrowser_session', JSON.stringify({
+                roomCode,
+                myName,
+                myRole,
+                currentMode,
+                sharedTabs,
+                activeTabId,
+                docText: document.getElementById('shared-doc-editor')?.value || ''
+            }));
+        }
+
+        function generateRandomRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            const input = document.getElementById('join-room-code');
+            if (input) input.value = code;
+        }
+
+        function selectRole(role) {
+            myRole = role;
+            const tBtn = document.getElementById('role-teacher');
+            const sBtn = document.getElementById('role-student');
+            if (role === 'teacher') {
+                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+            } else {
+                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
+            }
+        }
+
+        function handleJoinRoom(e) {
+            if (e) e.preventDefault();
+            const nameVal = document.getElementById('join-name').value.trim();
+            const codeVal = document.getElementById('join-room-code').value.trim().toUpperCase();
+            if (!nameVal || !codeVal) return;
+
+            myName = nameVal;
+            roomCode = codeVal;
+            enterActiveRoom(false);
+        }
+
+        async function enterActiveRoom(isRestored = false) {
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('header-room-code').textContent = roomCode;
+            document.getElementById('sidebar-room-badge').textContent = `#${roomCode}`;
+
+            participants.set(clientId, { name: myName, role: myRole, lastSeen: Date.now() });
+            renderParticipants();
+            renderTabs();
+            loadActiveTabIntoViewport(false);
+            if (currentMode !== 'web') switchWorkspaceMode(currentMode, false);
+            saveSessionToBrowser();
+
+            // 1. Same-browser BroadcastChannel fallback
+            if (localChannel) { try { localChannel.close(); } catch {} }
+            if (typeof BroadcastChannel !== 'undefined') {
+                localChannel = new BroadcastChannel(`cobrowser_${roomCode}`);
+                localChannel.onmessage = (ev) => handleIncomingSync(ev.data);
+            }
+
+            // 2. Global Cross-Browser & Cross-OS WebRTC P2P Relay
+            initCrossBrowserWebSync();
+
+            // 3. Optional Firebase Cloud Firestore Sync
+            await cloudInitPromise;
+            if (cloudReady && db) {
+                setupFirestoreRoomSync();
+            }
+
+            broadcastEvent({ type: 'JOIN', name: myName, role: myRole });
+            if (!isRestored) {
+                appendChatMessage('System', `${myName} (${myRole}) joined room ${roomCode}`, 'system');
+            }
+        }
+
+        function setupFirestoreRoomSync() {
+            cloudUnsubscribes.forEach(unsub => { try { unsub(); } catch {} });
+            cloudUnsubscribes = [];
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode);
+            const presenceRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'participants', clientId);
+            const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'events');
+
+            setDoc(presenceRef, { name: myName, role: myRole, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+
+            const unsubPresence = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'participants'), (snap) => {
+                snap.forEach(d => {
+                    if (d.id !== clientId) participants.set(d.id, d.data());
+                });
+                renderParticipants();
+            });
+
+            const joinTime = Date.now() - 2000;
+            const unsubEvents = onSnapshot(eventsCol, (snap) => {
+                snap.docChanges().forEach(change => {
+                    if (change.type === 'added') {
+                        const ev = change.doc.data();
+                        if (ev.clientTs && ev.clientTs >= joinTime) handleIncomingSync(ev);
+                    }
+                });
+            });
+
+            cloudUnsubscribes.push(unsubPresence, unsubEvents);
+        }
+
+        function broadcastEvent(payload) {
+            if (!roomCode) return;
+            const packet = {
+                ...payload,
+                senderId: clientId,
+                senderName: myName,
+                role: myRole,
+                clientTs: Date.now()
+            };
+
+            if (localChannel) {
+                try { localChannel.postMessage(packet); } catch {}
+            }
+
+            if (peerInstance && !peerInstance.destroyed) {
+                if (isHostingRoom) {
+                    studentConnections.forEach(conn => {
+                        if (conn.open) { try { conn.send(packet); } catch {} }
+                    });
+                } else if (hostConnection && hostConnection.open) {
+                    try { hostConnection.send(packet); } catch {}
+                }
+            }
+
+            if (cloudReady && db && packet.type !== 'CURSOR') {
+                const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'events');
+                addDoc(eventsCol, packet).catch(() => {});
+            }
+        }
+
+        function leaveRoom() {
+            stopLiveScreenShare();
+            sessionStorage.removeItem('cobrowser_session');
+            if (peerInstance) { try { peerInstance.destroy(); } catch {} peerInstance = null; }
+            if (localChannel) { try { localChannel.close(); } catch {} localChannel = null; }
+            cloudUnsubscribes.forEach(unsub => { try { unsub(); } catch {} });
+            cloudUnsubscribes = [];
+
+            roomCode = '';
+            participants.clear();
+            document.getElementById('chat-messages').innerHTML = '<div class="text-center text-xs text-slate-400 py-2">Session started. Share links, reactions, or messages below!</div>';
+            document.getElementById('lobby-screen').classList.remove('hidden');
+            generateRandomRoomCode();
+        }
+
+        // Initialize canvases & restore session on load (survives page refresh, clears when tab/browser closes)
+        initCanvases();
+        (function restoreSessionOnBoot() {
+            const savedRaw = sessionStorage.getItem('cobrowser_session');
+            if (savedRaw) {
+                try {
+                    const s = JSON.parse(savedRaw);
+                    if (s && s.roomCode && s.myName) {
+                        roomCode = s.roomCode;
+                        myName = s.myName;
+                        myRole = s.myRole || 'teacher';
+                        currentMode = s.currentMode || 'web';
+                        if (Array.isArray(s.sharedTabs) && s.sharedTabs.length > 0) sharedTabs = s.sharedTabs;
+                        if (s.activeTabId) activeTabId = s.activeTabId;
+                        if (typeof s.docText === 'string') document.getElementById('shared-doc-editor').value = s.docText;
+                        enterActiveRoom(true);
+                        return;
+                    }
+                } catch {}
+            }
+            generateRandomRoomCode();
+        })();
+
         Object.assign(window, {
             handleJoinRoom,
             selectRole,
@@ -1792,6 +1857,7 @@
             sendReaction,
             toggleLiveScreenShare,
             stopLiveScreenShare,
+            toggleRemoteControlGrant,
             openCoPlayGame,
             resetCoPlayGame
         });
