@@ -1879,15 +1879,13 @@
     <script src="https://cvms12.github.io/student-dashboard/sdk/platform-sdk.js"></script>
     <script>
       if (window.CVMS12Hub) {
-        window.addEventListener('DOMContentLoaded', () => {
+        window.CVMS12Hub.requireLogin({ appId: 'cobrowser' }).then((u) => {
+          if (!u) return;
           window.CVMS12Hub.mountBadge({ appId: 'cobrowser' });
-          const u = window.CVMS12Hub.getUser();
-          if (u) {
-            const nameInput = document.getElementById('input-name');
-            if (nameInput && !nameInput.value) nameInput.value = u.fullName || '';
-            if (window.CVMS12Hub.isTeacher() && typeof window.selectRole === 'function') {
-              window.selectRole('teacher');
-            }
+          const nameInput = document.getElementById('input-name');
+          if (nameInput && !nameInput.value) nameInput.value = u.fullName || '';
+          if (window.CVMS12Hub.isTeacher() && typeof window.selectRole === 'function') {
+            window.selectRole('teacher');
           }
         });
       }
