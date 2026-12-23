@@ -1710,6 +1710,20 @@
             if (currentMode !== 'web') switchWorkspaceMode(currentMode, false);
             saveSessionToBrowser();
 
+            // Log live CoBrowser participation to CVMS12 Student Hub
+            if (window.CVMS12Hub && window.CVMS12Hub.isAuthenticated() && !isRestored) {
+                window.CVMS12Hub.submitResult({
+                    appId: 'cobrowser',
+                    externalRef: `cobrowser:${roomCode}:${new Date().toISOString().slice(0, 13)}:${myName}`,
+                    title: `CoBrowser Live Room #${roomCode}`,
+                    topic: 'Live Collaboration',
+                    score: 100,
+                    maxScore: 100,
+                    timeSpentSec: 60,
+                    details: { roomCode, role: myRole }
+                });
+            }
+
             // 1. Same-browser BroadcastChannel fallback
             if (localChannel) { try { localChannel.close(); } catch {} }
             if (typeof BroadcastChannel !== 'undefined') {
@@ -1861,6 +1875,22 @@
             openCoPlayGame,
             resetCoPlayGame
         });
+    </script>
+    <script src="https://cvms12.github.io/student-dashboard/sdk/platform-sdk.js"></script>
+    <script>
+      if (window.CVMS12Hub) {
+        window.addEventListener('DOMContentLoaded', () => {
+          window.CVMS12Hub.mountBadge({ appId: 'cobrowser' });
+          const u = window.CVMS12Hub.getUser();
+          if (u) {
+            const nameInput = document.getElementById('input-name');
+            if (nameInput && !nameInput.value) nameInput.value = u.fullName || '';
+            if (window.CVMS12Hub.isTeacher() && typeof window.selectRole === 'function') {
+              window.selectRole('teacher');
+            }
+          }
+        });
+      }
     </script>
 </body>
 </html>
