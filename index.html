@@ -1821,9 +1821,29 @@
             generateRandomRoomCode();
         }
 
-        // Initialize canvases & restore session on load (survives page refresh, clears when tab/browser closes)
+        // Initialize canvases & restore session on load (URL autoJoin ALWAYS takes priority over sessionStorage!)
         initCanvases();
+        const cbParams = new URLSearchParams(window.location.search);
+        const cbAutoJoin = cbParams.get('autoJoin') === '1' && cbParams.get('room');
+        const cbEmbedded = window.self !== window.top && Boolean(cbAutoJoin);
         (function restoreSessionOnBoot() {
+            if (cbAutoJoin) {
+                const urlRoom = String(cbParams.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+                const urlRole = String(cbParams.get('role') || 'student').toLowerCase() === 'teacher' ? 'teacher' : 'student';
+                const urlName = String(cbParams.get('name') || (urlRole === 'teacher' ? 'Teacher' : 'Student')).trim().slice(0, 32);
+                if (urlRoom) {
+                    roomCode = urlRoom;
+                    myRole = urlRole;
+                    myName = urlName;
+                    const jn = document.getElementById('join-name');
+                    const jr = document.getElementById('join-room-code');
+                    if (jn) jn.value = myName;
+                    if (jr) jr.value = roomCode;
+                    selectRole(myRole);
+                    enterActiveRoom(false);
+                    return;
+                }
+            }
             const savedRaw = sessionStorage.getItem('cobrowser_session');
             if (savedRaw) {
                 try {
@@ -1878,11 +1898,13 @@
     </script>
     <script src="https://cvms12.github.io/student-dashboard/sdk/platform-sdk.js"></script>
     <script>
-      if (window.CVMS12Hub) {
+      const _cbUrlP = new URLSearchParams(window.location.search);
+      const _cbIsEmbeddedAuto = window.self !== window.top && _cbUrlP.get('autoJoin') === '1' && Boolean(_cbUrlP.get('room'));
+      if (window.CVMS12Hub && !_cbIsEmbeddedAuto) {
         window.CVMS12Hub.requireLogin({ appId: 'cobrowser' }).then((u) => {
           if (!u) return;
           window.CVMS12Hub.mountBadge({ appId: 'cobrowser' });
-          const nameInput = document.getElementById('input-name');
+          const nameInput = document.getElementById('join-name');
           if (nameInput && !nameInput.value) nameInput.value = u.fullName || '';
           if (window.CVMS12Hub.isTeacher() && typeof window.selectRole === 'function') {
             window.selectRole('teacher');
