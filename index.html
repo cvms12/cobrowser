@@ -143,6 +143,12 @@
 
             <!-- Right Room Controls: Sync Status, Room Code Copy, Leave -->
             <div class="flex items-center space-x-2 flex-shrink-0">
+                <button onclick="requestRoomSync()" id="p2p-status-pill" title="Real-time connection status — click to re-sync"
+                        class="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-medium transition">
+                    <span id="p2p-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="p2p-status-label" class="hidden sm:inline">Waiting…</span>
+                </button>
+
                 <button onclick="toggleFollowSync()" id="sync-toggle-btn" title="Sync navigation across teacher & student"
                         class="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium">
                     <span class="relative w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
@@ -540,6 +546,64 @@
         }
         const cloudInitPromise = initCloudSync();
 
+        let webHeartbeatTimer = null;
+
+        function updateP2pStatusUI() {
+            const pill = document.getElementById('p2p-status-pill');
+            const dot = document.getElementById('p2p-status-dot');
+            const label = document.getElementById('p2p-status-label');
+            if (!pill || !dot || !label) return;
+            const peerCount = isHostingRoom
+                ? Array.from(studentConnections.values()).filter(c => c.open).length
+                : (hostConnection && hostConnection.open ? 1 : 0);
+            const live = peerCount > 0;
+            if (live) {
+                pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                label.textContent = `${peerCount + 1} Live`;
+            } else {
+                pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-medium transition';
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                label.textContent = webPeerReady ? 'Waiting…' : 'Connecting…';
+            }
+        }
+
+        function buildRoomSyncPayload() {
+            return {
+                type: 'SYNC_STATE',
+                senderId: clientId,
+                participants: Array.from(participants.entries()),
+                tabs: sharedTabs,
+                activeTabId,
+                currentMode,
+                docText: document.getElementById('shared-doc-editor')?.value || '',
+                wbHistory: wbHistory.slice(-1500),
+                annoHistory: annoHistory.slice(-1200),
+                annoVisible: isAnnotatingScreen || remoteAnnotationVisible,
+                remoteControlGranted,
+                coplayState: {
+                    gameType: coplayType,
+                    boardState: coplayType === 'chess' ? chessBoard : tttBoard,
+                    turn: coplayType === 'chess' ? chessTurn : tttTurn,
+                    statusText: document.getElementById('coplay-game-status')?.textContent || ''
+                }
+            };
+        }
+
+        function requestRoomSync() {
+            broadcastEvent({ type: 'SYNC_REQUEST' });
+            showToast('Re-syncing live workspace…');
+        }
+
+        function startP2pHeartbeat() {
+            if (webHeartbeatTimer) clearInterval(webHeartbeatTimer);
+            webHeartbeatTimer = setInterval(() => {
+                if (!roomCode) return;
+                broadcastEvent({ type: 'PING', ts: Date.now() });
+                updateP2pStatusUI();
+            }, 8000);
+        }
+
         function initCrossBrowserWebSync() {
             if (typeof Peer === 'undefined') return;
             if (webReconnectTimer) {
@@ -553,6 +617,7 @@
             studentConnections.clear();
             hostConnection = null;
             webPeerReady = false;
+            updateP2pStatusUI();
 
             const hostPeerId = `cobrowser-v2-room-${roomCode.toLowerCase()}`;
 
@@ -566,33 +631,45 @@
             peerInstance.on('open', () => {
                 isHostingRoom = true;
                 webPeerReady = true;
+                updateP2pStatusUI();
+                startP2pHeartbeat();
                 showToast(`Global Web Room #${roomCode} live across all browsers!`);
             });
 
             peerInstance.on('connection', (conn) => {
                 conn.on('open', () => {
                     studentConnections.set(conn.peer, conn);
-                    // Push current room state & our own presence immediately to newly connected peer
-                    conn.send({
-                        type: 'SYNC_STATE',
-                        senderId: clientId,
-                        participants: Array.from(participants.entries()),
-                        tabs: sharedTabs,
-                        activeTabId,
-                        docText: document.getElementById('shared-doc-editor').value
-                    });
+                    updateP2pStatusUI();
+                    // Push full live room state (tabs, mode, annotations, whiteboard, controls, games!)
+                    conn.send(buildRoomSyncPayload());
                 });
                 conn.on('data', (data) => {
                     handleIncomingSync(data);
                     // Relay incoming packet to all other connected peers in the room
                     studentConnections.forEach((otherConn, peerId) => {
                         if (peerId !== conn.peer && otherConn.open) {
-                            otherConn.send(data);
+                            try { otherConn.send(data); } catch {}
                         }
                     });
                 });
+                conn.on('error', () => {
+                    studentConnections.delete(conn.peer);
+                    updateP2pStatusUI();
+                });
                 conn.on('close', () => {
                     studentConnections.delete(conn.peer);
+                    updateP2pStatusUI();
+                });
+            });
+
+            // Host must also answer incoming WebRTC screen-share calls if the guest shares their screen!
+            peerInstance.on('call', (call) => {
+                call.answer();
+                call.on('stream', (remoteStream) => {
+                    attachRemoteVideoStream(remoteStream, 'Live Tab Stream');
+                });
+                call.on('close', () => {
+                    hideRemoteVideoStream();
                 });
             });
 
@@ -603,9 +680,10 @@
                     try { peerInstance.destroy(); } catch {}
                     connectAsWebGuest(hostPeerId);
                 } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'disconnected') {
+                    updateP2pStatusUI();
                     webReconnectTimer = setTimeout(() => {
                         if (roomCode) initCrossBrowserWebSync();
-                    }, 2500);
+                    }, 2200);
                 }
             });
         }
@@ -624,7 +702,9 @@
 
                     conn.on('open', () => {
                         webPeerReady = true;
-                        showToast(`Connected to Room #${roomCode} over the web!`);
+                        updateP2pStatusUI();
+                        startP2pHeartbeat();
+                        showToast(`Connected live to Room #${roomCode}!`);
                         conn.send({
                             type: 'JOIN',
                             senderId: clientId,
@@ -635,8 +715,13 @@
                     conn.on('data', (data) => {
                         handleIncomingSync(data);
                     });
+                    conn.on('error', () => {
+                        webPeerReady = false;
+                        updateP2pStatusUI();
+                    });
                     conn.on('close', () => {
                         webPeerReady = false;
+                        updateP2pStatusUI();
                         // If the original host refreshed their browser, re-run init to either reconnect or promote to host
                         webReconnectTimer = setTimeout(() => {
                             if (roomCode) initCrossBrowserWebSync();
@@ -647,10 +732,10 @@
                 attemptConnect();
                 peerInstance.on('error', (err) => {
                     if (err.type === 'peer-unavailable') {
-                        // Host is refreshing or hasn't finished opening yet; re-check host availability
+                        updateP2pStatusUI();
                         webReconnectTimer = setTimeout(() => {
                             if (roomCode) initCrossBrowserWebSync();
-                        }, 2000);
+                        }, 1800);
                     }
                 });
             });
@@ -907,18 +992,29 @@
             if (!data || data.senderId === clientId) return;
 
             switch (data.type) {
+                case 'PING':
+                    broadcastEvent({ type: 'PONG', senderId: clientId, name: myName, role: myRole });
+                    break;
+
+                case 'PONG':
+                    if (data.senderId) {
+                        participants.set(data.senderId, { name: data.name || data.senderName || 'Peer', role: data.role || 'student', lastSeen: Date.now() });
+                        renderParticipants();
+                    }
+                    updateP2pStatusUI();
+                    break;
+
+                case 'SYNC_REQUEST':
+                    broadcastEvent(buildRoomSyncPayload());
+                    break;
+
                 case 'JOIN':
                     participants.set(data.senderId, { name: data.name, role: data.role, lastSeen: Date.now() });
                     renderParticipants();
+                    updateP2pStatusUI();
                     appendChatMessage('System', `${data.name} (${data.role}) joined the room`, 'system');
-                    // Share current state with the newcomer
-                    broadcastEvent({
-                        type: 'SYNC_STATE',
-                        participants: Array.from(participants.entries()),
-                        tabs: sharedTabs,
-                        activeTabId,
-                        docText: document.getElementById('shared-doc-editor').value
-                    });
+                    // Share full live state with the newcomer (tabs, mode, annotations, whiteboard, controls, games)
+                    broadcastEvent(buildRoomSyncPayload());
                     break;
 
                 case 'SYNC_STATE':
@@ -935,10 +1031,38 @@
                         loadActiveTabIntoViewport(false);
                         saveSessionToBrowser();
                     }
+                    if (data.currentMode && ['web', 'whiteboard', 'doc'].includes(data.currentMode)) {
+                        switchWorkspaceMode(data.currentMode, false);
+                    }
                     if (typeof data.docText === 'string') {
                         document.getElementById('shared-doc-editor').value = data.docText;
                         saveSessionToBrowser();
                     }
+                    if (Array.isArray(data.wbHistory)) {
+                        wbHistory = data.wbHistory.slice(-4000);
+                        redrawCanvasHistory('whiteboard-canvas', wbHistory);
+                    }
+                    if (Array.isArray(data.annoHistory)) {
+                        annoHistory = data.annoHistory.slice(-3000);
+                        redrawCanvasHistory('screen-annotation-canvas', annoHistory);
+                    }
+                    if (typeof data.annoVisible === 'boolean') {
+                        remoteAnnotationVisible = data.annoVisible;
+                        applyAnnotationCanvasVisibility();
+                    }
+                    if (typeof data.remoteControlGranted === 'boolean') {
+                        remoteControlGranted = data.remoteControlGranted;
+                        updateRemoteControlUI();
+                    }
+                    if (data.coplayState && Array.isArray(data.coplayState.boardState) && data.coplayState.boardState.length) {
+                        applyRemoteCoPlayState(
+                            data.coplayState.gameType,
+                            data.coplayState.boardState,
+                            data.coplayState.turn,
+                            data.coplayState.statusText
+                        );
+                    }
+                    updateP2pStatusUI();
                     break;
 
                 case 'NAVIGATE':
@@ -952,11 +1076,11 @@
                     break;
 
                 case 'MODE_SWITCH':
-                    if (!liveSyncEnabled) return;
                     switchWorkspaceMode(data.mode, false);
                     break;
 
                 case 'WB_STROKE':
+                    pushHistorySegment(wbHistory, data, 6000);
                     drawLineOnCanvas(
                         'whiteboard-canvas',
                         data.x0, data.y0, data.x1, data.y1,
@@ -968,12 +1092,30 @@
                     clearWhiteboard(false);
                     break;
 
+                case 'ANNOTATE_TOGGLE':
+                    remoteAnnotationVisible = Boolean(data.active);
+                    applyAnnotationCanvasVisibility();
+                    if (remoteAnnotationVisible) {
+                        showToast(`${data.senderName || 'Partner'} turned on Screen Annotation`);
+                    }
+                    break;
+
                 case 'ANNOTATE_STROKE':
+                    // Auto-reveal annotation overlay so remote viewer ALWAYS sees live ink!
+                    if (!remoteAnnotationVisible && !isAnnotatingScreen) {
+                        remoteAnnotationVisible = true;
+                        applyAnnotationCanvasVisibility();
+                    }
+                    pushHistorySegment(annoHistory, data, 4000);
                     drawLineOnCanvas(
                         'screen-annotation-canvas',
                         data.x0, data.y0, data.x1, data.y1,
                         data.color, data.size
                     );
+                    break;
+
+                case 'ANNOTATE_CLEAR':
+                    clearAnnotationCanvas(false);
                     break;
 
                 case 'DOC_UPDATE':
@@ -1339,8 +1481,9 @@
 
             if (mode === 'whiteboard') {
                 resizeCanvasToContainer('whiteboard-canvas');
+                redrawCanvasHistory('whiteboard-canvas', wbHistory);
             }
-            if (shouldBroadcast && liveSyncEnabled) {
+            if (shouldBroadcast && (liveSyncEnabled || myRole === 'teacher')) {
                 broadcastEvent({ type: 'MODE_SWITCH', mode });
             }
         }
@@ -1364,13 +1507,53 @@
         let wbSize = 3;
         let annotateColor = '#ef4444';
         let isAnnotatingScreen = false;
+        let remoteAnnotationVisible = false;
+        let wbHistory = [];
+        let annoHistory = [];
+
+        function pushHistorySegment(arr, seg, maxLen) {
+            arr.push({ x0: seg.x0, y0: seg.y0, x1: seg.x1, y1: seg.y1, color: seg.color, size: seg.size });
+            if (arr.length > maxLen) arr.splice(0, arr.length - maxLen);
+        }
+
+        function redrawCanvasHistory(canvasId, history) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            if (canvas.width === 0) resizeCanvasToContainer(canvasId);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (const s of history) {
+                drawLineOnCanvas(canvasId, s.x0, s.y0, s.x1, s.y1, s.color, s.size);
+            }
+        }
+
+        function applyAnnotationCanvasVisibility() {
+            const canvas = document.getElementById('screen-annotation-canvas');
+            const toolbar = document.getElementById('annotation-toolbar');
+            const btn = document.getElementById('annotate-overlay-btn');
+            if (!canvas) return;
+            const show = isAnnotatingScreen || remoteAnnotationVisible;
+            canvas.classList.toggle('hidden', !show);
+            // Only capture pointer clicks when THIS user has Annotate toggled ON
+            canvas.style.pointerEvents = isAnnotatingScreen ? 'auto' : 'none';
+            if (toolbar) toolbar.classList.toggle('hidden', !isAnnotatingScreen);
+            if (btn) btn.classList.toggle('bg-rose-50', isAnnotatingScreen);
+            if (btn) btn.classList.toggle('border-rose-400', isAnnotatingScreen);
+            if (btn) btn.classList.toggle('text-rose-700', isAnnotatingScreen);
+            if (show) {
+                resizeCanvasToContainer('screen-annotation-canvas');
+                redrawCanvasHistory('screen-annotation-canvas', annoHistory);
+            }
+        }
 
         function initCanvases() {
-            setupDrawableCanvas('whiteboard-canvas', () => ({ color: wbColor, size: wbSize }), 'WB_STROKE');
-            setupDrawableCanvas('screen-annotation-canvas', () => ({ color: annotateColor, size: 4 }), 'ANNOTATE_STROKE');
+            setupDrawableCanvas('whiteboard-canvas', () => ({ color: wbColor, size: wbSize }), 'WB_STROKE', wbHistory, 6000);
+            setupDrawableCanvas('screen-annotation-canvas', () => ({ color: annotateColor, size: 4 }), 'ANNOTATE_STROKE', annoHistory, 4000);
             window.addEventListener('resize', () => {
                 resizeCanvasToContainer('whiteboard-canvas');
+                redrawCanvasHistory('whiteboard-canvas', wbHistory);
                 resizeCanvasToContainer('screen-annotation-canvas');
+                redrawCanvasHistory('screen-annotation-canvas', annoHistory);
             });
         }
 
@@ -1384,7 +1567,7 @@
             }
         }
 
-        function setupDrawableCanvas(canvasId, getStyleFn, eventType) {
+        function setupDrawableCanvas(canvasId, getStyleFn, eventType, historyArr, maxLen) {
             const canvas = document.getElementById(canvasId);
             let drawing = false;
             let lastNormX = 0;
@@ -1395,13 +1578,17 @@
                 const clientX = e.touches ? e.touches[0].clientX : e.clientX;
                 const clientY = e.touches ? e.touches[0].clientY : e.clientY;
                 return {
-                    x: (clientX - rect.left) / rect.width,
-                    y: (clientY - rect.top) / rect.height
+                    x: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
+                    y: Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
                 };
             };
 
             const startDraw = (e) => {
+                if (e.button !== undefined && e.button !== 0) return;
                 drawing = true;
+                if (canvas.setPointerCapture && e.pointerId !== undefined) {
+                    try { canvas.setPointerCapture(e.pointerId); } catch {}
+                }
                 const pos = getNormCoords(e);
                 lastNormX = pos.x;
                 lastNormY = pos.y;
@@ -1412,9 +1599,7 @@
                 if (e.cancelable) e.preventDefault();
                 const pos = getNormCoords(e);
                 const style = getStyleFn();
-
-                drawLineOnCanvas(canvasId, lastNormX, lastNormY, pos.x, pos.y, style.color, style.size);
-                broadcastEvent({
+                const seg = {
                     type: eventType,
                     x0: lastNormX,
                     y0: lastNormY,
@@ -1422,7 +1607,11 @@
                     y1: pos.y,
                     color: style.color,
                     size: style.size
-                });
+                };
+
+                pushHistorySegment(historyArr, seg, maxLen);
+                drawLineOnCanvas(canvasId, seg.x0, seg.y0, seg.x1, seg.y1, seg.color, seg.size);
+                broadcastEvent(seg);
 
                 lastNormX = pos.x;
                 lastNormY = pos.y;
@@ -1430,13 +1619,10 @@
 
             const endDraw = () => { drawing = false; };
 
-            canvas.addEventListener('mousedown', startDraw);
-            canvas.addEventListener('mousemove', moveDraw);
-            window.addEventListener('mouseup', endDraw);
-
-            canvas.addEventListener('touchstart', startDraw, { passive: false });
-            canvas.addEventListener('touchmove', moveDraw, { passive: false });
-            window.addEventListener('touchend', endDraw);
+            canvas.addEventListener('pointerdown', startDraw);
+            canvas.addEventListener('pointermove', moveDraw);
+            window.addEventListener('pointerup', endDraw);
+            window.addEventListener('pointercancel', endDraw);
         }
 
         function drawLineOnCanvas(canvasId, x0, y0, x1, y1, color, size) {
@@ -1459,28 +1645,21 @@
         }
 
         function clearWhiteboard(shouldBroadcast = true) {
+            wbHistory = [];
             const canvas = document.getElementById('whiteboard-canvas');
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
             if (shouldBroadcast) broadcastEvent({ type: 'WB_CLEAR' });
         }
 
         function toggleScreenAnnotate() {
             isAnnotatingScreen = !isAnnotatingScreen;
-            const canvas = document.getElementById('screen-annotation-canvas');
-            const toolbar = document.getElementById('annotation-toolbar');
-            const btn = document.getElementById('annotate-overlay-btn');
-
+            applyAnnotationCanvasVisibility();
+            broadcastEvent({ type: 'ANNOTATE_TOGGLE', active: isAnnotatingScreen });
             if (isAnnotatingScreen) {
-                canvas.classList.remove('hidden');
-                toolbar.classList.remove('hidden');
-                resizeCanvasToContainer('screen-annotation-canvas');
-                btn.classList.add('bg-rose-50', 'border-rose-400', 'text-rose-700');
-                showToast('Screen Annotation ON — draw directly over the webpage!');
-            } else {
-                canvas.classList.add('hidden');
-                toolbar.classList.add('hidden');
-                btn.classList.remove('bg-rose-50', 'border-rose-400', 'text-rose-700');
+                showToast('Screen Annotation ON — partner sees every stroke live!');
             }
         }
 
@@ -1488,10 +1667,14 @@
             annotateColor = color;
         }
 
-        function clearAnnotationCanvas() {
+        function clearAnnotationCanvas(shouldBroadcast = true) {
+            annoHistory = [];
             const canvas = document.getElementById('screen-annotation-canvas');
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            if (shouldBroadcast) broadcastEvent({ type: 'ANNOTATE_CLEAR' });
         }
 
         // ==================== LIVE REMOTE CURSORS ====================
@@ -1509,20 +1692,24 @@
 
         function renderRemoteCursor(senderId, name, role, normX, normY) {
             const layer = document.getElementById('remote-cursors-layer');
-            let cursorEl = document.getElementById(`cursor-${senderId}`);
+            const safeId = `cursor-${String(senderId || '').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+            let cursorEl = document.getElementById(safeId);
             if (!cursorEl) {
                 cursorEl = document.createElement('div');
-                cursorEl.id = `cursor-${senderId}`;
-                cursorEl.className = 'absolute transition-all duration-75 flex items-start space-x-1';
+                cursorEl.id = safeId;
+                cursorEl.className = 'absolute transition-all duration-75 flex items-start space-x-1 pointer-events-none';
                 const badgeColor = role === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600';
-                cursorEl.innerHTML = `
-                    <i class="fa-solid fa-arrow-pointer text-sm ${role === 'teacher' ? 'text-blue-600' : 'text-emerald-600'} drop-shadow"></i>
-                    <span class="${badgeColor} text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow whitespace-nowrap">${name}</span>
-                `;
+                const icon = document.createElement('i');
+                icon.className = `fa-solid fa-arrow-pointer text-sm ${role === 'teacher' ? 'text-blue-600' : 'text-emerald-600'} drop-shadow`;
+                const label = document.createElement('span');
+                label.className = `${badgeColor} text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow whitespace-nowrap`;
+                label.textContent = String(name || role || 'Peer').slice(0, 28);
+                cursorEl.appendChild(icon);
+                cursorEl.appendChild(label);
                 layer.appendChild(cursorEl);
             }
-            cursorEl.style.left = `${normX * 100}%`;
-            cursorEl.style.top = `${normY * 100}%`;
+            cursorEl.style.left = `${Math.max(0, Math.min(1, Number(normX) || 0)) * 100}%`;
+            cursorEl.style.top = `${Math.max(0, Math.min(1, Number(normY) || 0)) * 100}%`;
         }
 
         // ==================== LIVE DOC, CHAT & REACTIONS ====================
@@ -1808,6 +1995,7 @@
 
         function leaveRoom() {
             stopLiveScreenShare();
+            if (webHeartbeatTimer) { clearInterval(webHeartbeatTimer); webHeartbeatTimer = null; }
             sessionStorage.removeItem('cobrowser_session');
             if (peerInstance) { try { peerInstance.destroy(); } catch {} peerInstance = null; }
             if (localChannel) { try { localChannel.close(); } catch {} localChannel = null; }
@@ -1815,6 +2003,12 @@
             cloudUnsubscribes = [];
 
             roomCode = '';
+            wbHistory = [];
+            annoHistory = [];
+            isAnnotatingScreen = false;
+            remoteAnnotationVisible = false;
+            applyAnnotationCanvasVisibility();
+            updateP2pStatusUI();
             participants.clear();
             document.getElementById('chat-messages').innerHTML = '<div class="text-center text-xs text-slate-400 py-2">Session started. Share links, reactions, or messages below!</div>';
             document.getElementById('lobby-screen').classList.remove('hidden');
@@ -1893,7 +2087,8 @@
             stopLiveScreenShare,
             toggleRemoteControlGrant,
             openCoPlayGame,
-            resetCoPlayGame
+            resetCoPlayGame,
+            requestRoomSync
         });
     </script>
     <script src="https://cvms12.github.io/student-dashboard/sdk/platform-sdk.js"></script>
