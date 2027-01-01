@@ -5,6 +5,7 @@
   let replaying = false;
   let lastScrollAt = 0;
   let lastInputAt = 0;
+  const appStateListeners = [];
 
   function getSelector(el) {
     if (!el || el === document.body || el === document.documentElement) return null;
@@ -30,9 +31,20 @@
 
   function postEv(ev) {
     try {
-      window.parent.postMessage({ type: 'CB_INNER_OUT', ev }, '*');
+      const payload = Object.assign({}, ev, { depth: Number(ev.depth || 1) });
+      window.parent.postMessage({ type: 'CB_INNER_OUT', ev: payload }, '*');
     } catch {}
   }
+
+  window.__cbSync = {
+    send: (stateObj) => {
+      if (replaying) return;
+      postEv({ kind: 'app_state', state: stateObj });
+    },
+    onReceive: (fn) => {
+      if (typeof fn === 'function') appStateListeners.push(fn);
+    }
+  };
 
   window.addEventListener('scroll', () => {
     if (replaying) return;
@@ -54,10 +66,26 @@
   }, { capture: true, passive: true });
 
   document.addEventListener('click', (e) => {
-    if (replaying) return;
-    const target = e.target.closest('button, a, [onclick], [data-nav], input, select, textarea, label') || e.target;
+    if (replaying || e.isTrusted === false) return;
+    const target = e.target.closest('button, a, [onclick], [data-nav], input, select, textarea, label, [data-key]') || e.target;
     const selector = getSelector(target);
     if (selector) postEv({ kind: 'click', selector });
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (replaying || e.isTrusted === false) return;
+    const tag = (e.target?.tagName || '').toUpperCase();
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    postEv({
+      kind: 'keydown',
+      key: e.key,
+      code: e.code,
+      keyCode: e.keyCode || 0,
+      which: e.which || 0,
+      shiftKey: Boolean(e.shiftKey)
+    });
   }, true);
 
   function sendInputSync(target) {
@@ -86,7 +114,27 @@
 
   window.addEventListener('message', (e) => {
     const d = e.data;
-    if (!d || d.type !== 'CB_INNER_IN' || !d.ev) return;
+    if (!d) return;
+
+    // Forward child iframe events up to CoBrowser parent
+    if (d.type === 'CB_INNER_OUT' && d.ev && e.source !== window.parent) {
+      const fwd = Object.assign({}, d.ev, { depth: Number(d.ev.depth || 1) + 1 });
+      postEv(fwd);
+      return;
+    }
+
+    if (d.type !== 'CB_INNER_IN' || !d.ev) return;
+
+    // Forward nested events down to child iframes
+    const depth = Number(d.ev.depth || 1);
+    if (depth > 1) {
+      const fwd = Object.assign({}, d.ev, { depth: depth - 1 });
+      document.querySelectorAll('iframe').forEach((fr) => {
+        try { fr.contentWindow?.postMessage({ type: 'CB_INNER_IN', ev: fwd }, '*'); } catch {}
+      });
+      return;
+    }
+
     replaying = true;
     try {
       const ev = d.ev;
@@ -98,6 +146,17 @@
       } else if (ev.kind === 'click' && ev.selector) {
         const el = document.querySelector(ev.selector);
         if (el) el.click();
+      } else if (ev.kind === 'keydown' && ev.key) {
+        const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+        target.dispatchEvent(new KeyboardEvent('keydown', {
+          key: ev.key,
+          code: ev.code || '',
+          keyCode: Number(ev.keyCode || 0),
+          which: Number(ev.which || 0),
+          shiftKey: Boolean(ev.shiftKey),
+          bubbles: true,
+          cancelable: true
+        }));
       } else if (ev.kind === 'input' && ev.selector) {
         const el = document.querySelector(ev.selector);
         if (el) {
@@ -106,6 +165,8 @@
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
         }
+      } else if (ev.kind === 'app_state' && ev.state) {
+        appStateListeners.forEach((fn) => { try { fn(ev.state); } catch {} });
       }
     } catch {}
     setTimeout(() => { replaying = false; }, 60);
