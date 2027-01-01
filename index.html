@@ -183,9 +183,9 @@
     <!-- STUDENT VIEW-ONLY SHIELD (Blocks student interaction unless Teacher enables Remote Control) -->
     <div id="studentShield" class="hidden absolute inset-0 z-40 bg-transparent cursor-not-allowed" title="View Only — Teacher controls interaction"></div>
 
-    <!-- Live Teacher Pointer -->
+    <!-- Live Remote Pointer (Teacher -> Student, and Student -> Teacher when Control is ON) -->
     <div id="remoteCursor" class="hidden pointer-events-none absolute top-0 left-0 z-50 transition-transform duration-75">
-      <div class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-lg whitespace-nowrap">👆 Teacher</div>
+      <div id="remoteCursorBadge" class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-lg whitespace-nowrap">👆 Teacher</div>
     </div>
 
     <!-- STUDENT REMOTE CONTROL ACTIVE PILL (Clean subtle badge only when granted) -->
@@ -663,16 +663,21 @@
             renderStreamRipple(msg.x, msg.y, msg.key || '');
           }
           break;
-        case 'CURSOR':
-          if (!isTeacher) {
-            const cur = document.getElementById('remoteCursor');
-            const stg = document.getElementById('stage');
-            if (cur && stg) {
-              cur.classList.remove('hidden');
-              cur.style.transform = `translate3d(${msg.x * stg.clientWidth}px, ${msg.y * stg.clientHeight}px, 0)`;
+        case 'CURSOR': {
+          if (isTeacher && !state.remoteControlGranted) break;
+          const cur = document.getElementById('remoteCursor');
+          const badge = document.getElementById('remoteCursorBadge');
+          const stg = document.getElementById('stage');
+          if (cur && stg) {
+            if (badge) {
+              badge.textContent = msg.fromRole === 'teacher' ? '👆 Teacher' : '👆 Student';
+              badge.className = `px-2 py-0.5 rounded-full ${msg.fromRole === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600'} text-white text-[10px] font-bold shadow-lg whitespace-nowrap`;
             }
+            cur.classList.remove('hidden');
+            cur.style.transform = `translate3d(${msg.x * stg.clientWidth}px, ${msg.y * stg.clientHeight}px, 0)`;
           }
           break;
+        }
         case 'INNER_EVENT':
           if (msg.ev) {
             const wf = document.getElementById('webFrame');
@@ -869,12 +874,12 @@
 
     let lastCursorSent = 0;
     document.getElementById('stage').addEventListener('pointermove', (e) => {
-      if (!isTeacher) return;
+      if (!isTeacher && !state.remoteControlGranted) return;
       const now = performance.now();
       if (now - lastCursorSent < 40) return;
       lastCursorSent = now;
       const r = e.currentTarget.getBoundingClientRect();
-      broadcast({ type: 'CURSOR', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+      broadcast({ type: 'CURSOR', fromRole: myRole, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
     });
 
     (function wireStreamStudentInput() {
