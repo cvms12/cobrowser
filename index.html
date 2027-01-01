@@ -554,6 +554,7 @@
         const cloudInitPromise = initCloudSync();
 
         let webHeartbeatTimer = null;
+        let lcBridgeLive = false;
 
         function updateP2pStatusUI() {
             const pill = document.getElementById('p2p-status-pill');
@@ -563,11 +564,11 @@
             const peerCount = isHostingRoom
                 ? Array.from(studentConnections.values()).filter(c => c.open).length
                 : (hostConnection && hostConnection.open ? 1 : 0);
-            const live = peerCount > 0;
+            const live = lcBridgeLive || peerCount > 0;
             if (live) {
                 pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition';
                 dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-                label.textContent = `${peerCount + 1} Live`;
+                label.textContent = `${Math.max(peerCount, lcBridgeLive ? 1 : 0) + 1} Live`;
             } else {
                 pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-medium transition';
                 dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
@@ -2009,6 +2010,10 @@
                 try { localChannel.postMessage(packet); } catch {}
             }
 
+            if (window.self !== window.top) {
+                try { window.parent.postMessage({ type: 'CB_SYNC_OUT', packet }, '*'); } catch {}
+            }
+
             if (peerInstance && !peerInstance.destroyed) {
                 if (isHostingRoom) {
                     studentConnections.forEach(conn => {
@@ -2049,6 +2054,21 @@
 
         // Initialize canvases & restore session on load (URL autoJoin ALWAYS takes priority over sessionStorage!)
         initCanvases();
+        window.addEventListener('message', (e) => {
+            const d = e.data;
+            if (!d || typeof d !== 'object') return;
+            if (d.type === 'CB_SYNC_IN' && d.packet) {
+                handleIncomingSync(d.packet);
+            } else if (d.type === 'LC_RTC_STATUS') {
+                lcBridgeLive = Boolean(d.connected);
+                updateP2pStatusUI();
+                if (lcBridgeLive) {
+                    if (myRole === 'teacher') broadcastEvent(buildRoomSyncPayload());
+                    else broadcastEvent({ type: 'SYNC_REQUEST' });
+                }
+            }
+        });
+
         const cbParams = new URLSearchParams(window.location.search);
         const cbAutoJoin = cbParams.get('autoJoin') === '1' && cbParams.get('room');
         const cbEmbedded = window.self !== window.top && Boolean(cbAutoJoin);
