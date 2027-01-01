@@ -731,6 +731,9 @@
       updateControlUI();
       updateSyncPill();
       loadActiveTab(false);
+      if (window.self !== window.top) {
+        try { window.parent.postMessage({ type: 'CB_READY' }, '*'); } catch {}
+      }
       if (!isTeacher) broadcast({ type: 'SYNC_REQUEST' });
     })();
   </script>
