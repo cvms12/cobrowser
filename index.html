@@ -372,7 +372,15 @@
         launchpad.classList.add('hidden');
         coplay.classList.add('hidden');
         iframeWrap.classList.remove('hidden');
-        if (frame.src !== tab.url) {
+        let targetSrc = tab.url;
+        if (!isTeacher && targetSrc.includes('planetdigit-platform/gammit')) {
+          try {
+            const u = new URL(targetSrc);
+            u.searchParams.set('cbstudent', '1');
+            targetSrc = u.toString();
+          } catch {}
+        }
+        if (frame.src !== targetSrc) {
           state.webFrameLoaded = false;
           state.pendingInnerEvents = [];
           frame.onload = () => {
@@ -383,7 +391,7 @@
               try { frame.contentWindow.postMessage({ type: 'CB_INNER_IN', ev }, '*'); } catch {}
             });
           };
-          frame.src = tab.url;
+          frame.src = targetSrc;
         }
       }
 
