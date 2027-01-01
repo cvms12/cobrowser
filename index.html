@@ -72,7 +72,6 @@
         <button type="button" onclick="navigateTab('https://cvms12.github.io/planetdigit-platform/gammit/', 'Gammit')" class="px-2.5 py-1 rounded-lg bg-pink-500/20 hover:bg-pink-500/30 text-pink-200 font-semibold">🎮 Gammit</button>
       </div>
       <div class="flex items-center gap-2 shrink-0">
-        <button type="button" id="btnShareTab" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition" title="Stream any browser tab or game with live audio to student">📺 Share Tab + Audio</button>
         <button type="button" id="btnAnnotate" class="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-rose-400 text-slate-200 font-semibold">✏️ Annotate</button>
         <a id="externalLink" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline font-semibold">External ↗</a>
       </div>
@@ -183,6 +182,11 @@
 
     <!-- STUDENT VIEW-ONLY SHIELD (Blocks student interaction unless Teacher enables Remote Control) -->
     <div id="studentShield" class="hidden absolute inset-0 z-40 bg-transparent cursor-not-allowed" title="View Only — Teacher controls interaction"></div>
+
+    <!-- Live Teacher Pointer -->
+    <div id="remoteCursor" class="hidden pointer-events-none absolute top-0 left-0 z-50 transition-transform duration-75">
+      <div class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-lg whitespace-nowrap">👆 Teacher</div>
+    </div>
 
     <!-- STUDENT REMOTE CONTROL ACTIVE PILL (Clean subtle badge only when granted) -->
     <div id="studentCtrlPill" class="hidden absolute top-3 right-3 z-50 px-3 py-1 rounded-full bg-emerald-600/90 text-white text-[11px] font-bold shadow-lg pointer-events-none">
@@ -659,6 +663,24 @@
             renderStreamRipple(msg.x, msg.y, msg.key || '');
           }
           break;
+        case 'CURSOR':
+          if (!isTeacher) {
+            const cur = document.getElementById('remoteCursor');
+            const stg = document.getElementById('stage');
+            if (cur && stg) {
+              cur.classList.remove('hidden');
+              cur.style.transform = `translate3d(${msg.x * stg.clientWidth}px, ${msg.y * stg.clientHeight}px, 0)`;
+            }
+          }
+          break;
+        case 'INNER_EVENT':
+          if (msg.ev) {
+            const wf = document.getElementById('webFrame');
+            if (wf && wf.contentWindow) {
+              try { wf.contentWindow.postMessage({ type: 'CB_INNER_IN', ev: msg.ev }, '*'); } catch {}
+            }
+          }
+          break;
       }
     }
 
@@ -667,6 +689,10 @@
       if (!d || typeof d !== 'object') return;
       if (d.type === 'CB_SYNC_IN' && d.packet) {
         handleSync(d.packet);
+      } else if (d.type === 'CB_INNER_OUT' && d.ev) {
+        if (isTeacher || state.remoteControlGranted) {
+          broadcast({ type: 'INNER_EVENT', ev: d.ev });
+        }
       } else if (d.type === 'LC_RTC_STATUS') {
         state.bridgeConnected = Boolean(d.connected);
         updateSyncPill();
@@ -837,8 +863,19 @@
       setTimeout(() => m.remove(), 1200);
     }
 
-    document.getElementById('btnShareTab').onclick = startTeacherTabShare;
+    const shareBtnEl = document.getElementById('btnShareTab');
+    if (shareBtnEl) shareBtnEl.onclick = startTeacherTabShare;
     document.getElementById('btnStopStream').onclick = () => stopLocalTabShare(true);
+
+    let lastCursorSent = 0;
+    document.getElementById('stage').addEventListener('pointermove', (e) => {
+      if (!isTeacher) return;
+      const now = performance.now();
+      if (now - lastCursorSent < 40) return;
+      lastCursorSent = now;
+      const r = e.currentTarget.getBoundingClientRect();
+      broadcast({ type: 'CURSOR', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+    });
 
     (function wireStreamStudentInput() {
       const layer = document.getElementById('streamInputLayer');
