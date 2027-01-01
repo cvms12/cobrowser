@@ -732,7 +732,12 @@
       updateSyncPill();
       loadActiveTab(false);
       if (window.self !== window.top) {
-        try { window.parent.postMessage({ type: 'CB_READY' }, '*'); } catch {}
+        const pingParent = () => {
+          if (state.bridgeConnected) return;
+          try { window.parent.postMessage({ type: 'CB_READY' }, '*'); } catch {}
+        };
+        pingParent();
+        setInterval(pingParent, 1500);
       }
       if (!isTeacher) broadcast({ type: 'SYNC_REQUEST' });
     })();
