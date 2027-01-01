@@ -1,2163 +1,738 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CoBrowser — Live Teacher & Student Shared Workspace</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #f8fafc;
-            color: #0f172a;
-            overflow-x: hidden;
-        }
-        /* Smooth custom scrollbars */
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 9999px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
-        }
-        .no-scrollbar::-webkit-scrollbar {
-            display: none;
-        }
-        .no-scrollbar {
-            -ms-overflow-style: none;
-            scrollbar-width: none;
-        }
-        /* Grid background for whiteboard */
-        .whiteboard-grid {
-            background-color: #ffffff;
-            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
-            background-size: 20px 20px;
-        }
-        @keyframes pulseRing {
-            0% { transform: scale(0.95); opacity: 0.8; }
-            70% { transform: scale(1.2); opacity: 0; }
-            100% { transform: scale(1.2); opacity: 0; }
-        }
-        .live-dot::after {
-            content: '';
-            position: absolute;
-            inset: -3px;
-            border-radius: 9999px;
-            background-color: #10b981;
-            animation: pulseRing 1.8s infinite;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoBrowser — Shared Classroom Browser</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: 'Inter', system-ui, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .wb-grid {
+      background-color: #ffffff;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+  </style>
 </head>
-<body class="h-screen flex flex-col overflow-hidden select-none sm:select-auto">
+<body class="bg-slate-950 text-slate-900 h-screen w-screen flex flex-col overflow-hidden">
 
-    <!-- ==================== 1. JOIN / CREATE ROOM LOBBY MODAL ==================== -->
-    <div id="lobby-screen" class="fixed inset-0 z-50 bg-slate-900/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-        <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 my-auto">
-            <!-- Header -->
-            <div class="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white text-center">
-                <div class="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center text-2xl mx-auto mb-3 backdrop-blur-xs">
-                    <i class="fa-solid fa-window-restore"></i>
-                </div>
-                <h1 class="text-2xl font-bold tracking-tight">CoBrowser</h1>
-                <p class="text-blue-100 text-xs mt-1">Lightweight shared browser, whiteboard & workspace for teachers and students across any browser</p>
-            </div>
+  <!-- ==================== TEACHER-ONLY TOP CHROME ==================== -->
+  <header id="teacherHeader" class="hidden bg-slate-900 text-white px-3 pt-2 pb-2 border-b border-slate-800 shrink-0 space-y-2">
+    <!-- Row 1: Tabs & Sync Status -->
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1">
+        <span class="text-xs font-extrabold text-sky-400 px-1.5 shrink-0">🌐 CoBrowser</span>
+        <div id="tabsBar" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+        <button type="button" id="btnNewTab" title="New Shared Tab" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold shrink-0">+</button>
+      </div>
 
-            <!-- Form -->
-            <form onsubmit="handleJoinRoom(event)" class="p-6 space-y-4">
-                <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Your Display Name</label>
-                    <input type="text" id="join-name" required maxlength="24" placeholder="e.g., Mr. Sharma or Aarav"
-                           class="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-blue-600">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Your Role</label>
-                    <div class="grid grid-cols-2 gap-2.5">
-                        <button type="button" onclick="selectRole('teacher')" id="role-teacher"
-                                class="py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-semibold text-sm flex items-center justify-center space-x-2 transition">
-                            <i class="fa-solid fa-chalkboard-user"></i>
-                            <span>Teacher</span>
-                        </button>
-                        <button type="button" onclick="selectRole('student')" id="role-student"
-                                class="py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition">
-                            <i class="fa-solid fa-user-graduate"></i>
-                            <span>Student</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500">Room Code</label>
-                        <button type="button" onclick="generateRandomRoomCode()" class="text-xs text-blue-600 hover:underline font-medium">
-                            Generate New Code
-                        </button>
-                    </div>
-                    <input type="text" id="join-room-code" required maxlength="10"
-                           class="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm font-mono font-bold uppercase tracking-widest text-center focus:outline-none focus:border-blue-600">
-                    <p class="text-[11px] text-slate-400 mt-1.5 text-center">
-                        Share this exact Room Code with your student/teacher on any browser or device to connect live.
-                    </p>
-                </div>
-
-                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center space-x-2">
-                    <span>Enter Shared Room</span>
-                    <i class="fa-solid fa-arrow-right"></i>
-                </button>
-            </form>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btnRemoteCtrl" class="px-3 py-1 rounded-full bg-slate-700 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-bold transition">
+          🖱️ Student Control: OFF
+        </button>
+        <div id="syncPill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-semibold">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="syncLabel">Connecting…</span>
         </div>
+      </div>
     </div>
 
-    <!-- ==================== 2. TOP SHARED BROWSER CHROME BAR ==================== -->
-    <header id="cobrowser-header" class="bg-slate-900 text-white px-3 pt-2 pb-1.5 flex-shrink-0 border-b border-slate-800">
-        <!-- Top Row: Brand, Shared Tabs & Room Status -->
-        <div class="flex items-center justify-between gap-2 mb-2">
-            <!-- Brand & Shared Tabs Strip -->
-            <div class="flex items-center space-x-2 overflow-x-auto no-scrollbar flex-grow">
-                <div class="flex items-center space-x-1.5 text-blue-400 font-bold text-sm px-2 flex-shrink-0">
-                    <i class="fa-solid fa-window-restore"></i>
-                    <span class="hidden sm:inline">CoBrowser</span>
-                </div>
-
-                <!-- Dynamic Tabs Container -->
-                <div id="browser-tabs-bar" class="flex items-center space-x-1 overflow-x-auto no-scrollbar">
-                    <!-- Tabs injected dynamically -->
-                </div>
-
-                <!-- Add New Shared Tab Button -->
-                <button onclick="createNewTab('https://en.wikipedia.org/wiki/Main_Page', 'Wikipedia')" title="Open New Shared Tab"
-                        class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center flex-shrink-0 transition">
-                    <i class="fa-solid fa-plus text-xs"></i>
-                </button>
-            </div>
-
-            <!-- Right Room Controls: Sync Status, Room Code Copy, Leave -->
-            <div class="flex items-center space-x-2 flex-shrink-0">
-                <button onclick="requestRoomSync()" id="p2p-status-pill" title="Real-time connection status — click to re-sync"
-                        class="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-medium transition">
-                    <span id="p2p-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                    <span id="p2p-status-label" class="hidden sm:inline">Waiting…</span>
-                </button>
-
-                <button onclick="toggleFollowSync()" id="sync-toggle-btn" title="Sync navigation across teacher & student"
-                        class="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium">
-                    <span class="relative w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
-                    <span class="hidden md:inline">Live Sync ON</span>
-                </button>
-
-                <button onclick="copyRoomInvite()" class="flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 rounded-lg text-xs font-mono font-bold text-amber-300 transition" title="Click to copy Room Code">
-                    <i class="fa-solid fa-key text-[10px]"></i>
-                    <span id="header-room-code">ROOM</span>
-                </button>
-
-                <button onclick="toggleSidebar()" class="lg:hidden bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-lg text-xs font-medium">
-                    <i class="fa-solid fa-comments"></i>
-                </button>
-
-                <button onclick="leaveRoom()" title="Leave Room" class="text-slate-400 hover:text-rose-400 p-1.5 rounded-lg transition">
-                    <i class="fa-solid fa-right-from-bracket text-xs"></i>
-                </button>
-            </div>
-        </div>
-
-        <!-- Bottom Row: Shared Address Bar & Workspace Mode Switcher -->
-        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            <!-- Navigation Controls -->
-            <div class="flex items-center space-x-1">
-                <button onclick="goToLaunchpad()" title="Classroom Launchpad Home" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">
-                    <i class="fa-solid fa-house text-xs"></i>
-                </button>
-                <button onclick="reloadCurrentFrame()" title="Reload Page" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">
-                    <i class="fa-solid fa-rotate-right text-xs"></i>
-                </button>
-            </div>
-
-            <!-- Shared URL / Search Bar -->
-            <form onsubmit="handleAddressSubmit(event)" class="flex-grow flex items-center bg-slate-800 border border-slate-700 focus-within:border-blue-500 rounded-xl px-3 py-1.5">
-                <i class="fa-solid fa-lock text-emerald-400 text-xs mr-2"></i>
-                <input type="text" id="address-bar-input" placeholder="Enter website URL (e.g., phet.colorado.edu, desmos.com/calculator) or search Wikipedia..."
-                       class="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none">
-                <button type="submit" class="ml-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-1 rounded-lg transition">
-                    Go
-                </button>
-            </form>
-
-            <!-- Workspace View Modes: Web | Whiteboard | Shared Doc -->
-            <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-medium">
-                <button onclick="switchWorkspaceMode('web')" id="mode-web" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white flex items-center space-x-1.5 transition">
-                    <i class="fa-solid fa-globe"></i>
-                    <span>Web / Game</span>
-                </button>
-                <button onclick="switchWorkspaceMode('whiteboard')" id="mode-whiteboard" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white flex items-center space-x-1.5 transition">
-                    <i class="fa-solid fa-pen-nib"></i>
-                    <span>Whiteboard</span>
-                </button>
-                <button onclick="switchWorkspaceMode('notes')" id="mode-notes" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white flex items-center space-x-1.5 transition">
-                    <i class="fa-solid fa-file-lines"></i>
-                    <span>Live Doc</span>
-                </button>
-            </div>
-        </div>
-    </header>
-
-    <!-- ==================== 3. MAIN COLLABORATIVE STAGE + SIDEBAR ==================== -->
-    <div class="flex-grow flex overflow-hidden relative">
-
-        <!-- LEFT / CENTER: SHARED VIEWPORT STAGE -->
-        <main id="stage-container" class="flex-grow relative flex flex-col bg-slate-100 overflow-hidden">
-
-            <!-- MODE A: SHARED WEB / GAME VIEWPORT -->
-            <div id="view-web" class="flex-grow flex flex-col relative h-full">
-                <!-- Quick Bookmark & Embed Helper Strip -->
-                <div id="coplay-launch-strip" class="bg-white border-b border-slate-200 px-3 py-1.5 flex items-center justify-between text-xs text-slate-600 gap-2 overflow-x-auto no-scrollbar">
-                    <div class="flex items-center space-x-2 flex-shrink-0">
-                        <span class="font-semibold text-slate-400">Co-Play & Launch:</span>
-                        <button onclick="openCoPlayGame('chess')" class="px-2.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold">
-                            <i class="fa-solid fa-chess-knight mr-1"></i>Co-Play Chess
-                        </button>
-                        <button onclick="openCoPlayGame('tictactoe')" class="px-2.5 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-800 font-semibold">
-                            <i class="fa-solid fa-hashtag mr-1"></i>Tic-Tac-Toe
-                        </button>
-                        <button onclick="navigateActiveTab('https://phet.colorado.edu/sims/html/build-an-atom/latest/build-an-atom_en.html', 'PhET Atom Sim')" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium">
-                            <i class="fa-solid fa-atom mr-1"></i>PhET Sim
-                        </button>
-                        <button onclick="navigateActiveTab('https://www.desmos.com/calculator', 'Desmos Graphing')" class="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium">
-                            <i class="fa-solid fa-chart-line mr-1"></i>Desmos
-                        </button>
-                    </div>
-                    <div class="flex items-center space-x-2 flex-shrink-0">
-                        <button onclick="toggleRemoteControlGrant()" id="teacher-remote-ctrl-btn" class="px-2.5 py-0.5 rounded-full bg-slate-200 hover:bg-emerald-500 hover:text-white text-slate-700 font-semibold flex items-center space-x-1 transition" title="Allow or restrict student interaction on the opened page/game">
-                            <i class="fa-solid fa-computer-mouse"></i>
-                            <span id="teacher-remote-ctrl-label">Student Control: OFF</span>
-                        </button>
-                        <button onclick="toggleLiveScreenShare()" id="screen-share-btn" class="px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition" title="Stream any open tab or game live to everyone in the room">
-                            <i class="fa-solid fa-display"></i>
-                            <span id="screen-share-label">Stream Live Tab</span>
-                        </button>
-                        <button onclick="toggleScreenAnnotate()" id="annotate-overlay-btn" class="px-2.5 py-0.5 rounded-full border border-slate-300 hover:border-rose-400 text-slate-700 font-medium flex items-center space-x-1 transition">
-                            <i class="fa-solid fa-highlighter text-rose-500"></i>
-                            <span>Annotate</span>
-                        </button>
-                        <a id="open-external-tab-link" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer"
-                           class="text-blue-600 hover:underline font-medium flex items-center">
-                            <span>External</span>
-                            <i class="fa-solid fa-arrow-up-right-from-square ml-1 text-[10px]"></i>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Classroom Launchpad (Shown when on home://launchpad) -->
-                <div id="launchpad-view" class="flex-grow overflow-y-auto p-6 sm:p-10">
-                    <div class="max-w-4xl mx-auto space-y-6">
-                        <div class="text-center space-y-1">
-                            <h2 class="text-2xl font-bold text-slate-900">Classroom Co-Browsing Launchpad</h2>
-                            <p class="text-sm text-slate-500">Click any interactive tool below or paste any website/game URL in the top bar to open it together.</p>
-                        </div>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                            <!-- Card 1: PhET Simulations -->
-                            <button onclick="navigateActiveTab('https://phet.colorado.edu/sims/html/forces-and-motion-basics/latest/forces-and-motion-basics_en.html', 'PhET Forces & Motion')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-flask"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">PhET Interactive Science</h3>
-                                <p class="text-xs text-slate-500 mt-1">Hands-on physics, chemistry, and math simulations from UC Boulder.</p>
-                            </button>
-
-                            <!-- Card 2: Desmos Calculator -->
-                            <button onclick="navigateActiveTab('https://www.desmos.com/calculator', 'Desmos Graphing Calculator')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-square-root-variable"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Desmos Graphing Lab</h3>
-                                <p class="text-xs text-slate-500 mt-1">Plot functions, explore sliders, and solve equations collaboratively.</p>
-                            </button>
-
-                            <!-- Card 3: Wikipedia Reader -->
-                            <button onclick="navigateActiveTab('https://en.wikipedia.org/wiki/Quantum_mechanics', 'Wikipedia Encyclopedia')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-book-open"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Wikipedia Live Reader</h3>
-                                <p class="text-xs text-slate-500 mt-1">Read articles together and highlight key paragraphs on screen.</p>
-                            </button>
-
-                            <!-- Card 4: Lichess Strategy -->
-                            <button onclick="openCoPlayGame('chess')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-amber-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-chess"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Live Co-Play Chess</h3>
-                                <p class="text-xs text-slate-500 mt-1">Play on the exact same board together — every move syncs live!</p>
-                            </button>
-
-                            <!-- Card 5: Collaborative Whiteboard -->
-                            <button onclick="switchWorkspaceMode('whiteboard')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-rose-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-pen-to-square"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Live Shared Whiteboard</h3>
-                                <p class="text-xs text-slate-500 mt-1">Sketch diagrams, solve math problems, and draw in real time.</p>
-                            </button>
-
-                            <!-- Card 6: Shared Study Doc -->
-                            <button onclick="switchWorkspaceMode('notes')"
-                                    class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-md transition text-left group">
-                                <div class="w-10 h-10 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center text-lg mb-3 group-hover:scale-105 transition">
-                                    <i class="fa-solid fa-file-pen"></i>
-                                </div>
-                                <h3 class="font-bold text-slate-900 text-sm">Co-Editable Study Doc</h3>
-                                <p class="text-xs text-slate-500 mt-1">Write class notes, Q&A prompts, and summaries together live.</p>
-                            </button>
-                        </div>
-
-                        <!-- Helpful Notice about X-Frame-Options -->
-                        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start space-x-3 text-xs text-blue-950">
-                            <i class="fa-solid fa-display text-blue-600 text-base mt-0.5"></i>
-                            <div>
-                                <span class="font-bold">Play & Watch Any Site Together:</span> Open any website in the address bar or click <b>"Stream Live Tab"</b> at the top right to broadcast any external game or restricted site directly into your student/teacher's screen in real time!
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Built-in Co-Play Interactive Game Board (game://chess or game://tictactoe) -->
-                <div id="coplay-game-wrapper" class="hidden flex-grow flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-100 overflow-y-auto">
-                    <div class="bg-white rounded-3xl shadow-lg border border-slate-200 p-5 sm:p-7 max-w-lg w-full text-center space-y-4">
-                        <div class="flex items-center justify-between">
-                            <span id="coplay-game-badge" class="text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-100 text-amber-800">Co-Play Live Board</span>
-                            <button onclick="resetCoPlayGame(true)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1 rounded-lg">
-                                <i class="fa-solid fa-rotate-right mr-1"></i>New Match
-                            </button>
-                        </div>
-                        <h3 id="coplay-game-title" class="text-xl font-bold text-slate-900">Shared Chess Board</h3>
-                        <p id="coplay-game-status" class="text-xs font-semibold text-blue-600">White's Turn — Click a piece, then click destination</p>
-                        <div id="coplay-board-grid" class="mx-auto select-none">
-                            <!-- Board cells rendered dynamically -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Live Shared Iframe & WebRTC Live Tab Stream -->
-                <div id="iframe-wrapper" class="hidden flex-grow relative w-full h-full bg-white">
-                    <iframe id="shared-browser-frame" src="about:blank" class="w-full h-full border-0"
-                            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"></iframe>
-
-                    <!-- Live WebRTC Mirrored Tab/Screen Video (Shown when either user streams a tab) -->
-                    <div id="live-stream-overlay" class="hidden absolute inset-0 z-10 bg-slate-950 flex flex-col">
-                        <div class="bg-indigo-600 text-white px-4 py-1.5 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center space-x-2">
-                                <span><i class="fa-solid fa-tower-broadcast mr-1.5 animate-pulse"></i><span id="stream-broadcaster-label">Live Shared Screen Stream</span></span>
-                                <span id="remote-control-badge" class="hidden bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide">
-                                    <i class="fa-solid fa-computer-mouse mr-1"></i>Remote Control Active
-                                </span>
-                            </div>
-                            <div class="flex items-center space-x-2">
-                                <button onclick="toggleRemoteControlGrant()" id="grant-control-btn" class="hidden bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-0.5 rounded text-[11px] font-bold transition">
-                                    <i class="fa-solid fa-hand-pointer mr-1"></i>Grant Student Control
-                                </button>
-                                <button onclick="stopLiveScreenShare()" id="stop-stream-banner-btn" class="bg-white/20 hover:bg-white/30 px-2.5 py-0.5 rounded text-[11px]">Stop Sharing</button>
-                            </div>
-                        </div>
-                        <div id="stream-video-stage" class="relative flex-grow w-full h-full overflow-hidden flex items-center justify-center">
-                            <video id="shared-screen-video" autoplay playsinline muted class="w-full h-full object-contain bg-slate-950"></video>
-                            <!-- Interactive Remote Control Overlay Layer (Captures student clicks/keys & renders live click ripples) -->
-                            <div id="remote-control-layer" tabindex="0" class="hidden absolute inset-0 z-20 cursor-pointer focus:outline-none"></div>
-                        </div>
-                    </div>
-
-                    <!-- Transparent Screen Annotation Canvas Overlay -->
-                    <canvas id="screen-annotation-canvas" class="hidden absolute inset-0 w-full h-full z-20 cursor-crosshair"></canvas>
-
-                    <!-- Floating Annotation Toolbar (when Annotate Screen is active) -->
-                    <div id="annotation-toolbar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 text-white px-4 py-2 rounded-full shadow-xl flex items-center space-x-3 text-xs">
-                        <span class="font-semibold text-rose-400"><i class="fa-solid fa-pen mr-1"></i>Screen Draw</span>
-                        <button onclick="setAnnotationColor('#ef4444')" class="w-4 h-4 rounded-full bg-red-500 ring-2 ring-white"></button>
-                        <button onclick="setAnnotationColor('#3b82f6')" class="w-4 h-4 rounded-full bg-blue-500"></button>
-                        <button onclick="setAnnotationColor('#10b981')" class="w-4 h-4 rounded-full bg-emerald-500"></button>
-                        <button onclick="clearAnnotationCanvas()" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Clear</button>
-                        <button onclick="toggleScreenAnnotate()" class="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 font-semibold">Done</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- MODE B: COLLABORATIVE WHITEBOARD -->
-            <div id="view-whiteboard" class="hidden flex-grow flex flex-col relative h-full">
-                <!-- Whiteboard Toolbar -->
-                <div class="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center space-x-2">
-                        <span class="text-xs font-bold text-slate-500 uppercase mr-1">Pen:</span>
-                        <button onclick="setWbColor('#0f172a')" class="w-6 h-6 rounded-full bg-slate-900 border-2 border-white shadow-xs"></button>
-                        <button onclick="setWbColor('#2563eb')" class="w-6 h-6 rounded-full bg-blue-600 border-2 border-white shadow-xs"></button>
-                        <button onclick="setWbColor('#dc2626')" class="w-6 h-6 rounded-full bg-red-600 border-2 border-white shadow-xs"></button>
-                        <button onclick="setWbColor('#059669')" class="w-6 h-6 rounded-full bg-emerald-600 border-2 border-white shadow-xs"></button>
-                        <button onclick="setWbColor('#ffffff', 24)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700">
-                            <i class="fa-solid fa-eraser mr-1"></i>Eraser
-                        </button>
-                    </div>
-                    <div class="flex items-center space-x-2">
-                        <button onclick="clearWhiteboard(true)" class="px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">
-                            <i class="fa-solid fa-trash-can mr-1"></i>Clear Board for All
-                        </button>
-                    </div>
-                </div>
-                <div class="flex-grow relative whiteboard-grid overflow-hidden">
-                    <canvas id="whiteboard-canvas" class="w-full h-full block cursor-crosshair"></canvas>
-                </div>
-            </div>
-
-            <!-- MODE C: SHARED LIVE DOCUMENT / NOTES -->
-            <div id="view-notes" class="hidden flex-grow flex flex-col bg-white h-full">
-                <div class="px-6 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                    <div class="flex items-center space-x-2">
-                        <i class="fa-solid fa-file-lines text-teal-600"></i>
-                        <span class="font-bold text-sm text-slate-800">Shared Classroom Scratchpad</span>
-                        <span class="text-xs text-slate-400">• Changes sync automatically</span>
-                    </div>
-                    <button onclick="copySharedDoc()" class="text-xs bg-white border border-slate-300 hover:bg-slate-50 px-3 py-1 rounded-lg font-medium text-slate-700">
-                        <i class="fa-regular fa-copy mr-1"></i>Copy Notes
-                    </button>
-                </div>
-                <textarea id="shared-doc-editor" oninput="handleDocInput()"
-                          placeholder="Type lesson notes, math equations, quiz questions, or brainstorm ideas together here..."
-                          class="flex-grow w-full p-6 sm:p-8 text-base text-slate-800 leading-relaxed focus:outline-none resize-none font-sans"></textarea>
-            </div>
-
-            <!-- Live Remote Cursor Layer -->
-            <div id="remote-cursors-layer" class="pointer-events-none absolute inset-0 z-40 overflow-hidden">
-                <!-- Remote teacher/student cursor badges rendered here -->
-            </div>
-
-            <!-- Student View-Only Shield (blocks student clicks/interaction until Teacher turns Remote Control ON) -->
-            <div id="student-view-only-shield" class="hidden absolute inset-0 z-30 bg-transparent cursor-not-allowed" title="View Only — Teacher controls interaction"></div>
-        </main>
-
-        <!-- RIGHT SIDEBAR: PARTICIPANTS, LIVE CHAT & QUICK REACTIONS -->
-        <aside id="collab-sidebar" class="hidden lg:flex w-80 bg-white border-l border-slate-200 flex-col flex-shrink-0 z-30 absolute lg:static inset-y-0 right-0 shadow-xl lg:shadow-none">
-            <!-- Connected Users Header -->
-            <div class="p-3.5 border-b border-slate-200 bg-slate-50">
-                <div class="flex items-center justify-between mb-2">
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Connected in Room</span>
-                    <span id="sidebar-room-badge" class="text-[11px] font-mono font-bold text-blue-600">#ROOM</span>
-                </div>
-                <div id="participants-list" class="flex flex-wrap gap-1.5">
-                    <!-- Participant pills injected dynamically -->
-                </div>
-            </div>
-
-            <!-- Live Chat Feed -->
-            <div id="chat-messages" class="flex-grow p-3.5 overflow-y-auto space-y-3 bg-white text-sm">
-                <div class="text-center text-xs text-slate-400 py-2">
-                    Session started. Share links, reactions, or messages below!
-                </div>
-            </div>
-
-            <!-- Quick Classroom Reactions -->
-            <div class="px-3 py-2 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-base">
-                <button onclick="sendReaction('👍')" class="hover:scale-125 transition p-1" title="Thumbs Up">👍</button>
-                <button onclick="sendReaction('🙋')" class="hover:scale-125 transition p-1" title="Raise Hand">🙋</button>
-                <button onclick="sendReaction('🎉')" class="hover:scale-125 transition p-1" title="Great Job!">🎉</button>
-                <button onclick="sendReaction('🤔')" class="hover:scale-125 transition p-1" title="Thinking / Question">🤔</button>
-                <button onclick="sendReaction('✅')" class="hover:scale-125 transition p-1" title="Done!">✅</button>
-            </div>
-
-            <!-- Chat Input -->
-            <form onsubmit="handleChatSubmit(event)" class="p-3 border-t border-slate-200 bg-white flex items-center space-x-2">
-                <input type="text" id="chat-input" placeholder="Message or paste a link..."
-                       class="flex-grow px-3 py-2 bg-slate-100 rounded-xl text-xs sm:text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500">
-                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition">
-                    <i class="fa-solid fa-paper-plane text-xs"></i>
-                </button>
-            </form>
-        </aside>
+    <!-- Row 2: URL Bar & Mode Switcher -->
+    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+      <div class="flex items-center gap-1">
+        <button type="button" id="btnHome" title="Launchpad" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">🏠</button>
+        <button type="button" id="btnReload" title="Reload" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">↻</button>
+      </div>
+      <form id="urlForm" class="flex-1 flex items-center bg-slate-800 border border-slate-700 focus-within:border-sky-500 rounded-xl px-3 py-1">
+        <span class="text-emerald-400 text-xs mr-2">🔒</span>
+        <input id="urlInput" type="text" placeholder="Enter URL (e.g. phet.colorado.edu, desmos.com/calculator) or Wikipedia topic…" class="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none" />
+        <button type="submit" class="ml-2 px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Go</button>
+      </form>
+      <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs font-semibold shrink-0">
+        <button type="button" data-mode="web" class="mode-btn px-2.5 py-1 rounded-lg bg-sky-600 text-white">Web / Game</button>
+        <button type="button" data-mode="whiteboard" class="mode-btn px-2.5 py-1 rounded-lg text-slate-300 hover:text-white">Whiteboard</button>
+        <button type="button" data-mode="notes" class="mode-btn px-2.5 py-1 rounded-lg text-slate-300 hover:text-white">Live Doc</button>
+      </div>
     </div>
 
-    <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-5 left-5 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg">
-        Notification
+    <!-- Row 3: Quick Launch & Annotate -->
+    <div class="flex items-center justify-between gap-2 text-xs overflow-x-auto no-scrollbar">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="text-slate-400 font-semibold">Quick Launch:</span>
+        <button type="button" onclick="openCoPlay('chess')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold">♞ Co-Play Chess</button>
+        <button type="button" onclick="openCoPlay('tictactoe')" class="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 font-bold"># Tic-Tac-Toe</button>
+        <button type="button" onclick="navigateTab('https://phet.colorado.edu/sims/html/build-an-atom/latest/build-an-atom_en.html', 'PhET Atom Sim')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 font-semibold">⚛️ PhET Sim</button>
+        <button type="button" onclick="navigateTab('https://www.desmos.com/calculator', 'Desmos')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold">📈 Desmos</button>
+        <button type="button" onclick="navigateTab('https://cvms12.github.io/planetdigit-platform/gammit/', 'Gammit')" class="px-2.5 py-1 rounded-lg bg-pink-500/20 hover:bg-pink-500/30 text-pink-200 font-semibold">🎮 Gammit</button>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btnAnnotate" class="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-rose-400 text-slate-200 font-semibold">✏️ Annotate</button>
+        <a id="externalLink" href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline font-semibold">External ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN SHARED STAGE ==================== -->
+  <main id="stage" class="relative flex-1 min-h-0 bg-slate-100 overflow-hidden flex flex-col">
+
+    <!-- MODE 1: WEB / GAME -->
+    <div id="view-web" class="flex-1 min-h-0 relative flex flex-col">
+      <!-- Launchpad -->
+      <div id="launchpadView" class="flex-1 overflow-y-auto p-6 sm:p-10 bg-slate-50">
+        <div class="max-w-3xl mx-auto space-y-6 text-center">
+          <div class="space-y-1">
+            <h2 class="text-2xl font-extrabold text-slate-900">CoBrowser Workspace</h2>
+            <p id="launchpadSub" class="text-sm text-slate-500">Pick a shared activity below or enter any website URL above.</p>
+          </div>
+          <div id="launchpadCards" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+            <button type="button" onclick="openCoPlay('chess')" class="p-4 rounded-2xl bg-white border border-slate-200 hover:border-amber-400 shadow-xs transition">
+              <div class="text-lg mb-1">♞</div>
+              <div class="font-bold text-slate-900 text-sm">Co-Play Chess</div>
+              <div class="text-xs text-slate-500">Real-time teacher vs student chess</div>
+            </button>
+            <button type="button" onclick="openCoPlay('tictactoe')" class="p-4 rounded-2xl bg-white border border-slate-200 hover:border-purple-400 shadow-xs transition">
+              <div class="text-lg mb-1">#️⃣</div>
+              <div class="font-bold text-slate-900 text-sm">Co-Play Tic-Tac-Toe</div>
+              <div class="text-xs text-slate-500">Instant shared strategy board</div>
+            </button>
+            <button type="button" onclick="navigateTab('https://www.desmos.com/calculator', 'Desmos Graphing')" class="p-4 rounded-2xl bg-white border border-slate-200 hover:border-emerald-400 shadow-xs transition">
+              <div class="text-lg mb-1">📈</div>
+              <div class="font-bold text-slate-900 text-sm">Desmos Graphing</div>
+              <div class="text-xs text-slate-500">Interactive math graphing calculator</div>
+            </button>
+            <button type="button" onclick="navigateTab('https://phet.colorado.edu/sims/html/forces-and-motion-basics/latest/forces-and-motion-basics_en.html', 'PhET Physics')" class="p-4 rounded-2xl bg-white border border-slate-200 hover:border-sky-400 shadow-xs transition">
+              <div class="text-lg mb-1">⚛️</div>
+              <div class="font-bold text-slate-900 text-sm">PhET Science Sim</div>
+              <div class="text-xs text-slate-500">Interactive physics &amp; math lab</div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Built-In Co-Play Board -->
+      <div id="coplayView" class="hidden flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50 flex flex-col items-center justify-center gap-4">
+        <div class="flex items-center gap-3">
+          <h3 id="coplayTitle" class="text-base font-extrabold text-slate-900">Co-Play</h3>
+          <button type="button" id="btnResetCoplay" class="hidden px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-xs font-bold text-slate-800">Reset</button>
+        </div>
+        <div id="coplayStatus" class="text-xs font-semibold text-slate-600"></div>
+        <div id="coplayGrid"></div>
+      </div>
+
+      <!-- Shared Webpage Iframe -->
+      <div id="iframeWrap" class="hidden flex-1 min-h-0 relative bg-white">
+        <iframe id="webFrame" class="w-full h-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"></iframe>
+      </div>
+
+      <!-- Annotation Overlay Canvas -->
+      <canvas id="annoCanvas" class="hidden absolute inset-0 w-full h-full z-20 cursor-crosshair"></canvas>
+      <div id="annoToolbar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 text-white px-4 py-2 rounded-full shadow-xl flex items-center gap-3 text-xs">
+        <span class="font-bold text-rose-400">Draw</span>
+        <button type="button" onclick="setAnnoColor('#ef4444')" class="w-4 h-4 rounded-full bg-red-500 ring-2 ring-white"></button>
+        <button type="button" onclick="setAnnoColor('#3b82f6')" class="w-4 h-4 rounded-full bg-blue-500"></button>
+        <button type="button" onclick="setAnnoColor('#10b981')" class="w-4 h-4 rounded-full bg-emerald-500"></button>
+        <button type="button" onclick="clearAnno(true)" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Clear</button>
+        <button type="button" id="btnCloseAnno" class="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 font-bold">Done</button>
+      </div>
     </div>
 
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import {
-            getFirestore,
-            doc,
-            setDoc,
-            deleteDoc,
-            addDoc,
-            collection,
-            onSnapshot,
-            serverTimestamp
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    <!-- MODE 2: WHITEBOARD -->
+    <div id="view-whiteboard" class="hidden flex-1 min-h-0 flex flex-col">
+      <div id="wbToolbar" class="bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-slate-500 uppercase">Pen:</span>
+          <button type="button" onclick="setWbColor('#0f172a', 3)" class="w-6 h-6 rounded-full bg-slate-900 border-2 border-white shadow-xs"></button>
+          <button type="button" onclick="setWbColor('#2563eb', 3)" class="w-6 h-6 rounded-full bg-blue-600 border-2 border-white shadow-xs"></button>
+          <button type="button" onclick="setWbColor('#dc2626', 3)" class="w-6 h-6 rounded-full bg-red-600 border-2 border-white shadow-xs"></button>
+          <button type="button" onclick="setWbColor('#059669', 3)" class="w-6 h-6 rounded-full bg-emerald-600 border-2 border-white shadow-xs"></button>
+          <button type="button" onclick="setWbColor('#ffffff', 22)" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">Eraser</button>
+        </div>
+        <button type="button" id="btnClearWb" class="px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold">Clear Board</button>
+      </div>
+      <div class="flex-1 min-h-0 wb-grid relative overflow-hidden">
+        <canvas id="wbCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+      </div>
+    </div>
 
-        // ==================== CLOUD SYNC & FALLBACK SETUP ====================
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'cobrowser-live-app';
-        let db = null;
-        let auth = null;
-        let currentUser = null;
-        let cloudReady = false;
+    <!-- MODE 3: LIVE DOC -->
+    <div id="view-notes" class="hidden flex-1 min-h-0 flex flex-col bg-white p-4 sm:p-6">
+      <div class="max-w-4xl w-full mx-auto flex-1 flex flex-col gap-2">
+        <div class="text-xs font-bold text-slate-500 uppercase tracking-wider">Shared Live Document</div>
+        <textarea id="docEditor" placeholder="Start typing shared notes together…" class="flex-1 w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-sky-500 text-sm text-slate-800 resize-none"></textarea>
+      </div>
+    </div>
 
-        // ==================== CROSS-BROWSER WEB P2P RELAY (PEERJS) ====================
-        // Enables instant real-time connection across different OS/browsers (Chrome <-> Fedora Firefox/Chromium)
-        // anywhere on the internet without requiring any database setup or login!
-        let peerInstance = null;
-        let hostConnection = null; // Used when acting as guest
-        let studentConnections = new Map(); // Used when acting as room host
-        let webPeerReady = false;
-        let webReconnectTimer = null;
-        let isHostingRoom = false;
+    <!-- STUDENT VIEW-ONLY SHIELD (Blocks student interaction unless Teacher enables Remote Control) -->
+    <div id="studentShield" class="hidden absolute inset-0 z-40 bg-transparent cursor-not-allowed" title="View Only — Teacher controls interaction"></div>
 
-        const ICE_SERVERS_CONFIG = {
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' },
-                { urls: 'stun:stun2.l.google.com:19302' },
-                { urls: 'stun:global.stun.twilio.com:3478' }
-            ]
+    <!-- STUDENT REMOTE CONTROL ACTIVE PILL (Clean subtle badge only when granted) -->
+    <div id="studentCtrlPill" class="hidden absolute top-3 right-3 z-50 px-3 py-1 rounded-full bg-emerald-600/90 text-white text-[11px] font-bold shadow-lg pointer-events-none">
+      🖱️ Interactive Control Active
+    </div>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const room = (params.get('room') || 'DEFAULT').trim().toUpperCase();
+    const myRole = (params.get('role') || 'student').toLowerCase() === 'teacher' ? 'teacher' : 'student';
+    const isTeacher = myRole === 'teacher';
+    const clientId = `${myRole}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const state = {
+      mode: 'web', // 'web' | 'whiteboard' | 'notes'
+      tabs: [{ id: 'tab-1', title: 'Home', url: 'home://launchpad' }],
+      activeTabId: 'tab-1',
+      remoteControlGranted: false,
+      bridgeConnected: false,
+      annotating: false,
+      annoColor: '#ef4444',
+      wbColor: '#0f172a',
+      wbSize: 3,
+      wbHistory: [],
+      annoHistory: [],
+      docText: '',
+      coplayType: 'chess',
+      chessBoard: [],
+      chessTurn: 'w',
+      selectedCell: null,
+      tttBoard: Array(9).fill(''),
+      tttTurn: 'X'
+    };
+
+    const INITIAL_CHESS = [
+      ['♜','♞','♝','♛','♚','♝','♞','♜'],
+      ['♟','♟','♟','♟','♟','♟','♟','♟'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['♙','♙','♙','♙','♙','♙','♙','♙'],
+      ['♖','♘','♗','♕','♔','♗','♘','♖']
+    ];
+
+    let bc = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(`cobrowser_v2_${room}`);
+        bc.onmessage = (e) => handleSync(e.data);
+      }
+    } catch {}
+
+    function broadcast(payload) {
+      const packet = { ...payload, senderId: clientId, ts: Date.now() };
+      if (bc) { try { bc.postMessage(packet); } catch {} }
+      if (window.self !== window.top) {
+        try { window.parent.postMessage({ type: 'CB_SYNC_OUT', packet }, '*'); } catch {}
+      }
+    }
+
+    function buildSyncState() {
+      return {
+        type: 'SYNC_STATE',
+        mode: state.mode,
+        tabs: state.tabs,
+        activeTabId: state.activeTabId,
+        remoteControlGranted: state.remoteControlGranted,
+        annotating: state.annotating,
+        docText: state.docText,
+        wbHistory: state.wbHistory.slice(-1500),
+        annoHistory: state.annoHistory.slice(-1200),
+        coplay: {
+          type: state.coplayType,
+          chessBoard: state.chessBoard,
+          chessTurn: state.chessTurn,
+          tttBoard: state.tttBoard,
+          tttTurn: state.tttTurn
+        }
+      };
+    }
+
+    function updateSyncPill() {
+      const pill = document.getElementById('syncPill');
+      const dot = document.getElementById('syncDot');
+      const label = document.getElementById('syncLabel');
+      if (!pill || !dot || !label) return;
+      if (state.bridgeConnected) {
+        pill.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        label.textContent = 'Live Synced';
+      } else {
+        pill.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-semibold';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        label.textContent = 'Connecting…';
+      }
+    }
+
+    function updateControlUI() {
+      const btn = document.getElementById('btnRemoteCtrl');
+      if (btn && isTeacher) {
+        btn.textContent = state.remoteControlGranted ? '🖱️ Student Control: ON' : '🖱️ Student Control: OFF';
+        btn.className = state.remoteControlGranted
+          ? 'px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition'
+          : 'px-3 py-1 rounded-full bg-slate-700 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-bold transition';
+      }
+      const shield = document.getElementById('studentShield');
+      const pill = document.getElementById('studentCtrlPill');
+      if (!isTeacher) {
+        shield.classList.toggle('hidden', state.remoteControlGranted);
+        pill.classList.toggle('hidden', !state.remoteControlGranted);
+      } else {
+        shield.classList.add('hidden');
+        pill.classList.add('hidden');
+      }
+    }
+
+    function renderTabs() {
+      if (!isTeacher) return;
+      const bar = document.getElementById('tabsBar');
+      bar.innerHTML = '';
+      state.tabs.forEach((tab) => {
+        const active = tab.id === state.activeTabId;
+        const wrap = document.createElement('div');
+        wrap.className = `flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 max-w-[150px] ${active ? 'bg-slate-700 text-white' : 'bg-slate-800/70 text-slate-400 hover:text-white'}`;
+        wrap.onclick = () => {
+          state.activeTabId = tab.id;
+          renderTabs();
+          loadActiveTab(true);
         };
-
-        async function initCloudSync() {
-            try {
-                if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
-                const firebaseConfig = JSON.parse(__firebase_config);
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
-
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
-                currentUser = auth.currentUser;
-                cloudReady = Boolean(currentUser);
-            } catch (err) {
-                cloudReady = false;
-            }
-        }
-        const cloudInitPromise = initCloudSync();
-
-        let webHeartbeatTimer = null;
-        let lcBridgeLive = false;
-
-        function updateP2pStatusUI() {
-            const pill = document.getElementById('p2p-status-pill');
-            const dot = document.getElementById('p2p-status-dot');
-            const label = document.getElementById('p2p-status-label');
-            if (!pill || !dot || !label) return;
-            const peerCount = isHostingRoom
-                ? Array.from(studentConnections.values()).filter(c => c.open).length
-                : (hostConnection && hostConnection.open ? 1 : 0);
-            const live = lcBridgeLive || peerCount > 0;
-            if (live) {
-                pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition';
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-                label.textContent = `${Math.max(peerCount, lcBridgeLive ? 1 : 0) + 1} Live`;
-            } else {
-                pill.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-medium transition';
-                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-                label.textContent = webPeerReady ? 'Waiting…' : 'Connecting…';
-            }
-        }
-
-        function buildRoomSyncPayload() {
-            return {
-                type: 'SYNC_STATE',
-                senderId: clientId,
-                participants: Array.from(participants.entries()),
-                tabs: sharedTabs,
-                activeTabId,
-                currentMode,
-                docText: document.getElementById('shared-doc-editor')?.value || '',
-                wbHistory: wbHistory.slice(-1500),
-                annoHistory: annoHistory.slice(-1200),
-                annoVisible: isAnnotatingScreen || remoteAnnotationVisible,
-                remoteControlGranted,
-                coplayState: {
-                    gameType: coplayType,
-                    boardState: coplayType === 'chess' ? chessBoard : tttBoard,
-                    turn: coplayType === 'chess' ? chessTurn : tttTurn,
-                    statusText: document.getElementById('coplay-game-status')?.textContent || ''
-                }
-            };
-        }
-
-        function requestRoomSync() {
-            broadcastEvent({ type: 'SYNC_REQUEST' });
-            showToast('Re-syncing live workspace…');
-        }
-
-        function startP2pHeartbeat() {
-            if (webHeartbeatTimer) clearInterval(webHeartbeatTimer);
-            webHeartbeatTimer = setInterval(() => {
-                if (!roomCode) return;
-                broadcastEvent({ type: 'PING', ts: Date.now() });
-                updateP2pStatusUI();
-            }, 8000);
-        }
-
-        function initCrossBrowserWebSync() {
-            if (typeof Peer === 'undefined') return;
-            if (webReconnectTimer) {
-                clearTimeout(webReconnectTimer);
-                webReconnectTimer = null;
-            }
-            if (peerInstance) {
-                try { peerInstance.destroy(); } catch {}
-                peerInstance = null;
-            }
-            studentConnections.clear();
-            hostConnection = null;
-            webPeerReady = false;
-            updateP2pStatusUI();
-
-            const hostPeerId = `cobrowser-v2-room-${roomCode.toLowerCase()}`;
-
-            // Both Teacher and Student attempt to claim the deterministic room host ID first;
-            // whoever opens the room first becomes the live relay hub, and the second person seamlessly connects to it!
-            peerInstance = new Peer(hostPeerId, {
-                debug: 0,
-                config: ICE_SERVERS_CONFIG
-            });
-
-            peerInstance.on('open', () => {
-                isHostingRoom = true;
-                webPeerReady = true;
-                updateP2pStatusUI();
-                startP2pHeartbeat();
-                showToast(`Global Web Room #${roomCode} live across all browsers!`);
-            });
-
-            peerInstance.on('connection', (conn) => {
-                conn.on('open', () => {
-                    studentConnections.set(conn.peer, conn);
-                    updateP2pStatusUI();
-                    // Push full live room state (tabs, mode, annotations, whiteboard, controls, games!)
-                    conn.send(buildRoomSyncPayload());
-                });
-                conn.on('data', (data) => {
-                    handleIncomingSync(data);
-                    // Relay incoming packet to all other connected peers in the room
-                    studentConnections.forEach((otherConn, peerId) => {
-                        if (peerId !== conn.peer && otherConn.open) {
-                            try { otherConn.send(data); } catch {}
-                        }
-                    });
-                });
-                conn.on('error', () => {
-                    studentConnections.delete(conn.peer);
-                    updateP2pStatusUI();
-                });
-                conn.on('close', () => {
-                    studentConnections.delete(conn.peer);
-                    updateP2pStatusUI();
-                });
-            });
-
-            // Host must also answer incoming WebRTC screen-share calls if the guest shares their screen!
-            peerInstance.on('call', (call) => {
-                call.answer();
-                call.on('stream', (remoteStream) => {
-                    attachRemoteVideoStream(remoteStream, 'Live Tab Stream');
-                });
-                call.on('close', () => {
-                    hideRemoteVideoStream();
-                });
-            });
-
-            peerInstance.on('error', (err) => {
-                // Room host ID is already active (the other user opened the room first) -> connect as guest!
-                if (err.type === 'unavailable-id') {
-                    isHostingRoom = false;
-                    try { peerInstance.destroy(); } catch {}
-                    connectAsWebGuest(hostPeerId);
-                } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'disconnected') {
-                    updateP2pStatusUI();
-                    webReconnectTimer = setTimeout(() => {
-                        if (roomCode) initCrossBrowserWebSync();
-                    }, 2200);
-                }
-            });
-        }
-
-        function connectAsWebGuest(hostPeerId) {
-            peerInstance = new Peer(undefined, {
-                debug: 0,
-                config: ICE_SERVERS_CONFIG
-            });
-
-            peerInstance.on('open', () => {
-                const attemptConnect = () => {
-                    if (!peerInstance || peerInstance.destroyed || !roomCode) return;
-                    const conn = peerInstance.connect(hostPeerId, { reliable: true });
-                    hostConnection = conn;
-
-                    conn.on('open', () => {
-                        webPeerReady = true;
-                        updateP2pStatusUI();
-                        startP2pHeartbeat();
-                        showToast(`Connected live to Room #${roomCode}!`);
-                        conn.send({
-                            type: 'JOIN',
-                            senderId: clientId,
-                            name: myName,
-                            role: myRole
-                        });
-                    });
-                    conn.on('data', (data) => {
-                        handleIncomingSync(data);
-                    });
-                    conn.on('error', () => {
-                        webPeerReady = false;
-                        updateP2pStatusUI();
-                    });
-                    conn.on('close', () => {
-                        webPeerReady = false;
-                        updateP2pStatusUI();
-                        // If the original host refreshed their browser, re-run init to either reconnect or promote to host
-                        webReconnectTimer = setTimeout(() => {
-                            if (roomCode) initCrossBrowserWebSync();
-                        }, 1500);
-                    });
-                };
-
-                attemptConnect();
-                peerInstance.on('error', (err) => {
-                    if (err.type === 'peer-unavailable') {
-                        updateP2pStatusUI();
-                        webReconnectTimer = setTimeout(() => {
-                            if (roomCode) initCrossBrowserWebSync();
-                        }, 1800);
-                    }
-                });
-            });
-
-            // Answer incoming WebRTC video calls when the host streams a live browser tab/game
-            peerInstance.on('call', (call) => {
-                call.answer();
-                call.on('stream', (remoteStream) => {
-                    attachRemoteVideoStream(remoteStream, 'Live Tab Stream');
-                });
-                call.on('close', () => {
-                    hideRemoteVideoStream();
-                });
-            });
-        }
-
-        // ==================== LIVE BROWSER TAB / GAME WEBRTC STREAMING ====================
-        let localDisplayStream = null;
-        let activeMediaCalls = [];
-        let isStreamBroadcaster = false;
-        let remoteControlGranted = false;
-
-        async function toggleLiveScreenShare() {
-            if (localDisplayStream) {
-                stopLiveScreenShare();
-                return;
-            }
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-                showToast('Live tab streaming is not supported in this browser.');
-                return;
-            }
-            try {
-                localDisplayStream = await navigator.mediaDevices.getDisplayMedia({
-                    video: { cursor: 'always' },
-                    audio: false
-                });
-                isStreamBroadcaster = true;
-                remoteControlGranted = false;
-
-                const btn = document.getElementById('screen-share-btn');
-                btn.className = 'px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition';
-                document.getElementById('screen-share-label').textContent = 'Stop Stream';
-
-                // Show local preview & notify room
-                attachRemoteVideoStream(localDisplayStream, `${myName} is streaming a live tab/game`, true);
-                broadcastEvent({ type: 'STREAM_STARTED', broadcaster: myName });
-
-                // Call all connected WebRTC peers with the live video stream
-                if (peerInstance && !peerInstance.destroyed) {
-                    if (isHostingRoom) {
-                        studentConnections.forEach((_, remotePeerId) => {
-                            const call = peerInstance.call(remotePeerId, localDisplayStream);
-                            if (call) activeMediaCalls.push(call);
-                        });
-                    } else if (hostConnection && hostConnection.peer) {
-                        const call = peerInstance.call(hostConnection.peer, localDisplayStream);
-                        if (call) activeMediaCalls.push(call);
-                    }
-                }
-
-                localDisplayStream.getVideoTracks()[0].onended = () => {
-                    stopLiveScreenShare();
-                };
-            } catch {
-                showToast('Screen/tab share cancelled.');
-            }
-        }
-
-        function stopLiveScreenShare() {
-            if (localDisplayStream) {
-                localDisplayStream.getTracks().forEach(t => t.stop());
-                localDisplayStream = null;
-            }
-            isStreamBroadcaster = false;
-            remoteControlGranted = false;
-            activeMediaCalls.forEach(c => { try { c.close(); } catch {} });
-            activeMediaCalls = [];
-
-            const btn = document.getElementById('screen-share-btn');
-            if (btn) {
-                btn.className = 'px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold flex items-center space-x-1 shadow-xs transition';
-                document.getElementById('screen-share-label').textContent = 'Stream Live Tab';
-            }
-            hideRemoteVideoStream();
-            broadcastEvent({ type: 'STREAM_STOPPED' });
-        }
-
-        function attachRemoteVideoStream(stream, labelText, asBroadcaster = false) {
-            if (currentMode !== 'web') switchWorkspaceMode('web', false);
-            document.getElementById('launchpad-view').classList.add('hidden');
-            document.getElementById('coplay-game-wrapper').classList.add('hidden');
-            document.getElementById('iframe-wrapper').classList.remove('hidden');
-
-            const overlay = document.getElementById('live-stream-overlay');
-            const video = document.getElementById('shared-screen-video');
-            const grantBtn = document.getElementById('grant-control-btn');
-            const stopBtn = document.getElementById('stop-stream-banner-btn');
-
-            document.getElementById('stream-broadcaster-label').textContent = labelText;
-            video.srcObject = stream;
-            overlay.classList.remove('hidden');
-
-            if (asBroadcaster) {
-                grantBtn.classList.remove('hidden');
-                stopBtn.classList.remove('hidden');
-            } else {
-                grantBtn.classList.add('hidden');
-                stopBtn.classList.add('hidden');
-            }
-            updateRemoteControlUI();
-        }
-
-        function hideRemoteVideoStream() {
-            const overlay = document.getElementById('live-stream-overlay');
-            const video = document.getElementById('shared-screen-video');
-            if (video) video.srcObject = null;
-            if (overlay) overlay.classList.add('hidden');
-            remoteControlGranted = false;
-            updateRemoteControlUI();
-            loadActiveTabIntoViewport(false);
-        }
-
-        function toggleRemoteControlGrant() {
-            if (myRole !== 'teacher') return;
-            remoteControlGranted = !remoteControlGranted;
-            updateRemoteControlUI();
-            broadcastEvent({
-                type: 'REMOTE_CONTROL_TOGGLE',
-                granted: remoteControlGranted,
-                byName: myName
-            });
-            showToast(remoteControlGranted
-                ? 'Student Remote Control ON — student can now click & play!'
-                : 'Student Remote Control OFF — view-only mode.');
-        }
-
-        function updateRemoteControlUI() {
-            const grantBtn = document.getElementById('grant-control-btn');
-            const teacherBarBtn = document.getElementById('teacher-remote-ctrl-btn');
-            const teacherBarLabel = document.getElementById('teacher-remote-ctrl-label');
-            const badge = document.getElementById('remote-control-badge');
-            const controlLayer = document.getElementById('remote-control-layer');
-            const viewOnlyShield = document.getElementById('student-view-only-shield');
-
-            if (myRole === 'teacher') {
-                if (teacherBarBtn && teacherBarLabel) {
-                    teacherBarLabel.textContent = remoteControlGranted ? 'Student Control: ON' : 'Student Control: OFF';
-                    teacherBarBtn.className = remoteControlGranted
-                        ? 'px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center space-x-1 shadow-xs transition'
-                        : 'px-2.5 py-0.5 rounded-full bg-slate-200 hover:bg-emerald-500 hover:text-white text-slate-700 font-semibold flex items-center space-x-1 transition';
-                }
-                if (grantBtn && isStreamBroadcaster) {
-                    grantBtn.innerHTML = remoteControlGranted
-                        ? '<i class="fa-solid fa-ban mr-1"></i>Revoke Control'
-                        : '<i class="fa-solid fa-hand-pointer mr-1"></i>Grant Student Control';
-                    grantBtn.className = remoteControlGranted
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 px-2.5 py-0.5 rounded text-[11px] font-bold transition'
-                        : 'bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-0.5 rounded text-[11px] font-bold transition';
-                }
-            }
-
-            if (viewOnlyShield) {
-                const blockStudent = myRole === 'student' && !remoteControlGranted;
-                viewOnlyShield.classList.toggle('hidden', !blockStudent);
-            }
-
-            if (badge && controlLayer) {
-                if (remoteControlGranted) {
-                    badge.classList.remove('hidden');
-                    controlLayer.classList.remove('hidden');
-                    if (!isStreamBroadcaster) controlLayer.focus();
-                } else {
-                    badge.classList.add('hidden');
-                    controlLayer.classList.add('hidden');
-                }
-            }
-        }
-
-        // Capture remote control clicks, wheel scrolls, and keystrokes when student has control
-        (function setupRemoteControlListeners() {
-            const layer = document.getElementById('remote-control-layer');
-            if (!layer) return;
-
-            const getVideoNormalizedCoords = (clientX, clientY) => {
-                const video = document.getElementById('shared-screen-video');
-                const rect = (video || layer).getBoundingClientRect();
-                return {
-                    x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
-                    y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
-                };
-            };
-
-            layer.addEventListener('click', (e) => {
-                if (!remoteControlGranted || isStreamBroadcaster) return;
-                layer.focus();
-                const pos = getVideoNormalizedCoords(e.clientX, e.clientY);
-                renderRemoteClickRipple(pos.x, pos.y, myName);
-                broadcastEvent({
-                    type: 'REMOTE_INPUT',
-                    action: 'click',
-                    x: pos.x,
-                    y: pos.y
-                });
-            });
-
-            layer.addEventListener('wheel', (e) => {
-                if (!remoteControlGranted || isStreamBroadcaster) return;
-                e.preventDefault();
-                broadcastEvent({
-                    type: 'REMOTE_INPUT',
-                    action: 'scroll',
-                    deltaY: e.deltaY
-                });
-            }, { passive: false });
-
-            layer.addEventListener('keydown', (e) => {
-                if (!remoteControlGranted || isStreamBroadcaster) return;
-                e.preventDefault();
-                broadcastEvent({
-                    type: 'REMOTE_INPUT',
-                    action: 'keydown',
-                    key: e.key
-                });
-            });
-        })();
-
-        function renderRemoteClickRipple(normX, normY, actorName, keyLabel = '') {
-            const stage = document.getElementById('stream-video-stage');
-            if (!stage) return;
-            const marker = document.createElement('div');
-            marker.className = 'pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center';
-            marker.style.left = `${normX * 100}%`;
-            marker.style.top = `${normY * 100}%`;
-            marker.innerHTML = `
-                <span class="w-8 h-8 rounded-full border-4 border-amber-400 bg-amber-400/30 animate-ping absolute"></span>
-                <span class="w-4 h-4 rounded-full bg-amber-400 border-2 border-slate-900 shadow-md"></span>
-                <span class="mt-1 bg-slate-900/90 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shadow">
-                    ${actorName}${keyLabel ? ` [${keyLabel}]` : ' Click'}
-                </span>
-            `;
-            stage.appendChild(marker);
-            setTimeout(() => marker.remove(), 1400);
-        }
-
-        function handleIncomingRemoteInput(data) {
-            if (!remoteControlGranted) return;
-            if (data.action === 'click') {
-                renderRemoteClickRipple(data.x, data.y, data.senderName);
-                // If broadcaster is sharing the current page or same-origin frame, dispatch a real click at those coordinates!
-                if (isStreamBroadcaster) {
-                    const px = data.x * window.innerWidth;
-                    const py = data.y * window.innerHeight;
-                    const targetEl = document.elementFromPoint(px, py);
-                    if (targetEl && targetEl.id !== 'shared-screen-video' && targetEl.id !== 'remote-control-layer') {
-                        targetEl.click();
-                        if (typeof targetEl.focus === 'function') targetEl.focus();
-                    }
-                }
-            } else if (data.action === 'scroll' && isStreamBroadcaster) {
-                window.scrollBy({ top: data.deltaY, behavior: 'smooth' });
-            } else if (data.action === 'keydown') {
-                renderRemoteClickRipple(0.5, 0.15, data.senderName, data.key);
-                if (isStreamBroadcaster && document.activeElement && ('value' in document.activeElement)) {
-                    if (data.key.length === 1) document.activeElement.value += data.key;
-                    else if (data.key === 'Backspace') document.activeElement.value = document.activeElement.value.slice(0, -1);
-                }
-            }
-        }
-
-        function handleIncomingSync(data) {
-            if (!data || data.senderId === clientId) return;
-
-            switch (data.type) {
-                case 'PING':
-                    broadcastEvent({ type: 'PONG', senderId: clientId, name: myName, role: myRole });
-                    break;
-
-                case 'PONG':
-                    if (data.senderId) {
-                        participants.set(data.senderId, { name: data.name || data.senderName || 'Peer', role: data.role || 'student', lastSeen: Date.now() });
-                        renderParticipants();
-                    }
-                    updateP2pStatusUI();
-                    break;
-
-                case 'SYNC_REQUEST':
-                    broadcastEvent(buildRoomSyncPayload());
-                    break;
-
-                case 'JOIN':
-                    participants.set(data.senderId, { name: data.name, role: data.role, lastSeen: Date.now() });
-                    renderParticipants();
-                    updateP2pStatusUI();
-                    appendChatMessage('System', `${data.name} (${data.role}) joined the room`, 'system');
-                    // Share full live state with the newcomer (tabs, mode, annotations, whiteboard, controls, games)
-                    broadcastEvent(buildRoomSyncPayload());
-                    break;
-
-                case 'SYNC_STATE':
-                    if (Array.isArray(data.participants)) {
-                        data.participants.forEach(([id, info]) => {
-                            if (id !== clientId) participants.set(id, info);
-                        });
-                        renderParticipants();
-                    }
-                    if (liveSyncEnabled && data.tabs) {
-                        sharedTabs = data.tabs;
-                        activeTabId = data.activeTabId;
-                        renderTabs();
-                        loadActiveTabIntoViewport(false);
-                        saveSessionToBrowser();
-                    }
-                    if (data.currentMode && ['web', 'whiteboard', 'doc'].includes(data.currentMode)) {
-                        switchWorkspaceMode(data.currentMode, false);
-                    }
-                    if (typeof data.docText === 'string') {
-                        document.getElementById('shared-doc-editor').value = data.docText;
-                        saveSessionToBrowser();
-                    }
-                    if (Array.isArray(data.wbHistory)) {
-                        wbHistory = data.wbHistory.slice(-4000);
-                        redrawCanvasHistory('whiteboard-canvas', wbHistory);
-                    }
-                    if (Array.isArray(data.annoHistory)) {
-                        annoHistory = data.annoHistory.slice(-3000);
-                        redrawCanvasHistory('screen-annotation-canvas', annoHistory);
-                    }
-                    if (typeof data.annoVisible === 'boolean') {
-                        remoteAnnotationVisible = data.annoVisible;
-                        applyAnnotationCanvasVisibility();
-                    }
-                    if (typeof data.remoteControlGranted === 'boolean') {
-                        remoteControlGranted = data.remoteControlGranted;
-                        updateRemoteControlUI();
-                    }
-                    if (data.coplayState && Array.isArray(data.coplayState.boardState) && data.coplayState.boardState.length) {
-                        applyRemoteCoPlayState(
-                            data.coplayState.gameType,
-                            data.coplayState.boardState,
-                            data.coplayState.turn,
-                            data.coplayState.statusText
-                        );
-                    }
-                    updateP2pStatusUI();
-                    break;
-
-                case 'NAVIGATE':
-                    if (!liveSyncEnabled) return;
-                    sharedTabs = data.tabs;
-                    activeTabId = data.activeTabId;
-                    renderTabs();
-                    loadActiveTabIntoViewport(false);
-                    saveSessionToBrowser();
-                    showToast(`${data.senderName} opened: ${data.title}`);
-                    break;
-
-                case 'MODE_SWITCH':
-                    switchWorkspaceMode(data.mode, false);
-                    break;
-
-                case 'WB_STROKE':
-                    pushHistorySegment(wbHistory, data, 6000);
-                    drawLineOnCanvas(
-                        'whiteboard-canvas',
-                        data.x0, data.y0, data.x1, data.y1,
-                        data.color, data.size
-                    );
-                    break;
-
-                case 'WB_CLEAR':
-                    clearWhiteboard(false);
-                    break;
-
-                case 'ANNOTATE_TOGGLE':
-                    remoteAnnotationVisible = Boolean(data.active);
-                    applyAnnotationCanvasVisibility();
-                    if (remoteAnnotationVisible) {
-                        showToast(`${data.senderName || 'Partner'} turned on Screen Annotation`);
-                    }
-                    break;
-
-                case 'ANNOTATE_STROKE':
-                    // Auto-reveal annotation overlay so remote viewer ALWAYS sees live ink!
-                    if (!remoteAnnotationVisible && !isAnnotatingScreen) {
-                        remoteAnnotationVisible = true;
-                        applyAnnotationCanvasVisibility();
-                    }
-                    pushHistorySegment(annoHistory, data, 4000);
-                    drawLineOnCanvas(
-                        'screen-annotation-canvas',
-                        data.x0, data.y0, data.x1, data.y1,
-                        data.color, data.size
-                    );
-                    break;
-
-                case 'ANNOTATE_CLEAR':
-                    clearAnnotationCanvas(false);
-                    break;
-
-                case 'DOC_UPDATE':
-                    document.getElementById('shared-doc-editor').value = data.text;
-                    saveSessionToBrowser();
-                    break;
-
-                case 'CURSOR':
-                    renderRemoteCursor(data.senderId, data.senderName, data.role, data.x, data.y);
-                    break;
-
-                case 'CHAT':
-                    appendChatMessage(data.senderName, data.text, data.role);
-                    break;
-
-                case 'REACTION':
-                    showFloatingReaction(data.senderName, data.emoji);
-                    appendChatMessage(data.senderName, `reacted ${data.emoji}`, data.role);
-                    break;
-
-                case 'STREAM_STARTED':
-                    showToast(`${data.broadcaster} started streaming a live tab/game!`);
-                    break;
-
-                case 'STREAM_STOPPED':
-                    hideRemoteVideoStream();
-                    break;
-
-                case 'COPLAY_STATE':
-                    applyRemoteCoPlayState(data.gameType, data.boardState, data.turn, data.statusText);
-                    break;
-
-                case 'REMOTE_CONTROL_TOGGLE':
-                    remoteControlGranted = Boolean(data.granted);
-                    updateRemoteControlUI();
-                    showToast(remoteControlGranted
-                        ? `${data.byName} granted you Remote Control! Click or type on the stream.`
-                        : `${data.byName} ended Remote Control.`);
-                    break;
-
-                case 'REMOTE_INPUT':
-                    handleIncomingRemoteInput(data);
-                    break;
-            }
-        }
-
-        // ==================== BUILT-IN CO-PLAY MULTIPLAYER GAMES (SAME SCREEN) ====================
-        let coplayType = 'chess';
-        let chessBoard = [];
-        let chessTurn = 'w';
-        let selectedChessCell = null;
-        let tttBoard = Array(9).fill('');
-        let tttTurn = 'X';
-
-        const INITIAL_CHESS = [
-            ['♜','♞','♝','♛','♚','♝','♞','♜'],
-            ['♟','♟','♟','♟','♟','♟','♟','♟'],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['','','','','','','',''],
-            ['♙','♙','♙','♙','♙','♙','♙','♙'],
-            ['♖','♘','♗','♕','♔','♗','♘','♖']
-        ];
-
-        function openCoPlayGame(type) {
-            coplayType = type;
-            if (type === 'chess') {
-                resetCoPlayGame(false);
-                navigateActiveTab('game://chess', 'Co-Play Chess');
-            } else {
-                resetCoPlayGame(false);
-                navigateActiveTab('game://tictactoe', 'Co-Play Tic-Tac-Toe');
-            }
-            broadcastCoPlayState();
-        }
-
-        function resetCoPlayGame(shouldBroadcast = true) {
-            selectedChessCell = null;
-            if (coplayType === 'chess') {
-                chessBoard = INITIAL_CHESS.map(r => [...r]);
-                chessTurn = 'w';
-            } else {
-                tttBoard = Array(9).fill('');
-                tttTurn = 'X';
-            }
-            renderCoPlayBoard();
-            if (shouldBroadcast) broadcastCoPlayState();
-        }
-
-        function broadcastCoPlayState() {
-            broadcastEvent({
-                type: 'COPLAY_STATE',
-                gameType: coplayType,
-                boardState: coplayType === 'chess' ? chessBoard : tttBoard,
-                turn: coplayType === 'chess' ? chessTurn : tttTurn,
-                statusText: document.getElementById('coplay-game-status')?.textContent || ''
-            });
-        }
-
-        function applyRemoteCoPlayState(gameType, boardState, turn, statusText) {
-            coplayType = gameType;
-            if (gameType === 'chess') {
-                chessBoard = boardState;
-                chessTurn = turn;
-            } else {
-                tttBoard = boardState;
-                tttTurn = turn;
-            }
-            renderCoPlayBoard(statusText);
-        }
-
-        function renderCoPlayBoard(overrideStatus = null) {
-            const grid = document.getElementById('coplay-board-grid');
-            const titleEl = document.getElementById('coplay-game-title');
-            const statusEl = document.getElementById('coplay-game-status');
-            if (!grid) return;
-
-            if (coplayType === 'chess') {
-                titleEl.textContent = 'Live Shared Chess (Teacher vs Student)';
-                statusEl.textContent = overrideStatus || (chessTurn === 'w' ? "White's Turn (♙) — Click piece then target square" : "Black's Turn (♟) — Click piece then target square");
-                grid.className = 'grid grid-cols-8 border-2 border-slate-800 rounded-xl overflow-hidden w-72 h-72 sm:w-80 sm:h-80 mx-auto shadow-md';
-                grid.innerHTML = '';
-
-                for (let r = 0; r < 8; r++) {
-                    for (let c = 0; c < 8; c++) {
-                        const isDark = (r + c) % 2 === 1;
-                        const isSelected = selectedChessCell && selectedChessCell.r === r && selectedChessCell.c === c;
-                        const cell = document.createElement('button');
-                        cell.className = `flex items-center justify-center text-2xl sm:text-3xl transition ${
-                            isSelected ? 'bg-amber-300' : (isDark ? 'bg-slate-600 text-white' : 'bg-slate-100 text-slate-900')
-                        } hover:opacity-90`;
-                        cell.textContent = chessBoard[r][c];
-                        cell.onclick = () => handleChessClick(r, c);
-                        grid.appendChild(cell);
-                    }
-                }
-            } else {
-                titleEl.textContent = 'Live Shared Tic-Tac-Toe';
-                const winner = checkTttWinner();
-                statusEl.textContent = overrideStatus || (winner ? `Winner: ${winner}! Click New Match` : `Player ${tttTurn}'s Turn — Click any square`);
-                grid.className = 'grid grid-cols-3 gap-2 w-64 h-64 mx-auto';
-                grid.innerHTML = '';
-
-                tttBoard.forEach((val, idx) => {
-                    const cell = document.createElement('button');
-                    cell.className = `rounded-2xl border-2 border-slate-200 bg-slate-50 hover:bg-blue-50 text-4xl font-extrabold flex items-center justify-center transition ${
-                        val === 'X' ? 'text-blue-600' : 'text-rose-600'
-                    }`;
-                    cell.textContent = val;
-                    cell.onclick = () => handleTttClick(idx);
-                    grid.appendChild(cell);
-                });
-            }
-        }
-
-        function handleChessClick(r, c) {
-            const piece = chessBoard[r][c];
-            const isWhitePiece = '♙♖♘♗♕♔'.includes(piece) && piece !== '';
-            const isBlackPiece = '♟♜♞♝♛♚'.includes(piece) && piece !== '';
-
-            if (!selectedChessCell) {
-                if ((chessTurn === 'w' && isWhitePiece) || (chessTurn === 'b' && isBlackPiece)) {
-                    selectedChessCell = { r, c };
-                    renderCoPlayBoard();
-                }
-            } else {
-                if (selectedChessCell.r === r && selectedChessCell.c === c) {
-                    selectedChessCell = null;
-                    renderCoPlayBoard();
-                    return;
-                }
-                // Move piece
-                chessBoard[r][c] = chessBoard[selectedChessCell.r][selectedChessCell.c];
-                chessBoard[selectedChessCell.r][selectedChessCell.c] = '';
-                selectedChessCell = null;
-                chessTurn = chessTurn === 'w' ? 'b' : 'w';
-                renderCoPlayBoard();
-                broadcastCoPlayState();
-            }
-        }
-
-        function handleTttClick(idx) {
-            if (tttBoard[idx] || checkTttWinner()) return;
-            tttBoard[idx] = tttTurn;
-            tttTurn = tttTurn === 'X' ? 'O' : 'X';
-            renderCoPlayBoard();
-            broadcastCoPlayState();
-        }
-
-        function checkTttWinner() {
-            const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-            for (const [a,b,c] of lines) {
-                if (tttBoard[a] && tttBoard[a] === tttBoard[b] && tttBoard[a] === tttBoard[c]) return tttBoard[a];
-            }
-            return tttBoard.every(Boolean) ? 'Draw' : null;
-        }
-
-        // ==================== SHARED BROWSER TABS & NAVIGATION ====================
-        function renderTabs() {
-            const bar = document.getElementById('browser-tabs-bar');
-            bar.innerHTML = '';
-            sharedTabs.forEach(tab => {
-                const isActive = tab.id === activeTabId;
-                const el = document.createElement('div');
-                el.className = `flex items-center space-x-2 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition flex-shrink-0 max-w-[160px] ${
-                    isActive ? 'bg-slate-700 text-white shadow-xs' : 'bg-slate-800/70 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`;
-                el.onclick = () => switchTab(tab.id);
-                el.innerHTML = `
-                    <i class="fa-solid ${tab.url === 'home://launchpad' ? 'fa-house text-blue-400' : 'fa-globe text-emerald-400'} text-[10px]"></i>
-                    <span class="truncate">${tab.title}</span>
-                    ${sharedTabs.length > 1 ? `
-                        <button onclick="closeTab(event, '${tab.id}')" class="hover:text-rose-400 ml-1">
-                            <i class="fa-solid fa-xmark text-[10px]"></i>
-                        </button>
-                    ` : ''}
-                `;
-                bar.appendChild(el);
-            });
-        }
-
-        function createNewTab(url = 'home://launchpad', title = 'New Tab') {
-            const newTab = {
-                id: 'tab-' + Date.now(),
-                title,
-                url
-            };
-            sharedTabs.push(newTab);
-            activeTabId = newTab.id;
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-            saveSessionToBrowser();
-        }
-
-        function switchTab(tabId) {
-            activeTabId = tabId;
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-            saveSessionToBrowser();
-        }
-
-        function closeTab(e, tabId) {
+        const title = document.createElement('span');
+        title.className = 'truncate';
+        title.textContent = tab.title || 'Tab';
+        wrap.appendChild(title);
+        if (state.tabs.length > 1) {
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.textContent = '×';
+          closeBtn.className = 'hover:text-rose-400 font-bold pl-1';
+          closeBtn.onclick = (e) => {
             e.stopPropagation();
-            if (sharedTabs.length <= 1) return;
-            sharedTabs = sharedTabs.filter(t => t.id !== tabId);
-            if (activeTabId === tabId) {
-                activeTabId = sharedTabs[sharedTabs.length - 1].id;
-            }
+            state.tabs = state.tabs.filter((t) => t.id !== tab.id);
+            if (state.activeTabId === tab.id) state.activeTabId = state.tabs[state.tabs.length - 1].id;
             renderTabs();
-            loadActiveTabIntoViewport(true);
-            saveSessionToBrowser();
+            loadActiveTab(true);
+          };
+          wrap.appendChild(closeBtn);
         }
-
-        function handleAddressSubmit(e) {
-            e.preventDefault();
-            let raw = document.getElementById('address-bar-input').value.trim();
-            if (!raw) return;
-
-            let formattedUrl = raw;
-            let pageTitle = raw;
-
-            if (!raw.startsWith('http://') && !raw.startsWith('https://') && !raw.startsWith('home://')) {
-                if (raw.includes('.') && !raw.includes(' ')) {
-                    formattedUrl = 'https://' + raw;
-                    pageTitle = raw.replace(/^www\./, '').split('/')[0];
-                } else {
-                    formattedUrl = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}`;
-                    pageTitle = `Search: ${raw}`;
-                }
-            } else {
-                try {
-                    pageTitle = new URL(formattedUrl).hostname.replace(/^www\./, '');
-                } catch {}
-            }
-
-            navigateActiveTab(formattedUrl, pageTitle);
-        }
-
-        function navigateActiveTab(url, title) {
-            const tab = sharedTabs.find(t => t.id === activeTabId);
-            if (tab) {
-                tab.url = url;
-                tab.title = title || url;
-            }
-            if (currentMode !== 'web') {
-                switchWorkspaceMode('web', false);
-            }
-            renderTabs();
-            loadActiveTabIntoViewport(true);
-            saveSessionToBrowser();
-        }
-
-        function goToLaunchpad() {
-            navigateActiveTab('home://launchpad', 'Launchpad');
-        }
-
-        function reloadCurrentFrame() {
-            const frame = document.getElementById('shared-browser-frame');
-            if (frame && frame.src && frame.src !== 'about:blank') {
-                frame.src = frame.src;
-            }
-        }
-
-        function loadActiveTabIntoViewport(shouldBroadcast = false) {
-            const tab = sharedTabs.find(t => t.id === activeTabId) || sharedTabs[0];
-            if (!tab) return;
-
-            const addressInput = document.getElementById('address-bar-input');
-            const launchpad = document.getElementById('launchpad-view');
-            const coplayWrap = document.getElementById('coplay-game-wrapper');
-            const iframeWrap = document.getElementById('iframe-wrapper');
-            const frame = document.getElementById('shared-browser-frame');
-            const extLink = document.getElementById('open-external-tab-link');
-
-            if (tab.url === 'home://launchpad') {
-                addressInput.value = '';
-                launchpad.classList.remove('hidden');
-                coplayWrap.classList.add('hidden');
-                iframeWrap.classList.add('hidden');
-                extLink.href = 'https://en.wikipedia.org';
-            } else if (tab.url.startsWith('game://')) {
-                addressInput.value = tab.url;
-                launchpad.classList.add('hidden');
-                iframeWrap.classList.add('hidden');
-                coplayWrap.classList.remove('hidden');
-                coplayType = tab.url.includes('tictactoe') ? 'tictactoe' : 'chess';
-                if (chessBoard.length === 0) resetCoPlayGame(false);
-                else renderCoPlayBoard();
-            } else {
-                addressInput.value = tab.url;
-                launchpad.classList.add('hidden');
-                coplayWrap.classList.add('hidden');
-                iframeWrap.classList.remove('hidden');
-                if (frame.src !== tab.url) {
-                    frame.src = tab.url;
-                }
-                extLink.href = tab.url;
-            }
-
-            if (shouldBroadcast && liveSyncEnabled) {
-                broadcastEvent({
-                    type: 'NAVIGATE',
-                    tabs: sharedTabs,
-                    activeTabId,
-                    title: tab.title
-                });
-            }
-        }
-
-        // ==================== WORKSPACE MODES (WEB / WHITEBOARD / LIVE DOC) ====================
-        function switchWorkspaceMode(mode, shouldBroadcast = true) {
-            currentMode = mode;
-            saveSessionToBrowser();
-            ['web', 'whiteboard', 'notes'].forEach(m => {
-                document.getElementById(`view-${m}`).classList.add('hidden');
-                const btn = document.getElementById(`mode-${m}`);
-                btn.className = 'px-2.5 py-1 rounded-lg text-slate-300 hover:text-white flex items-center space-x-1.5 transition';
-            });
-
-            document.getElementById(`view-${mode}`).classList.remove('hidden');
-            document.getElementById(`mode-${mode}`).className = 'px-2.5 py-1 rounded-lg bg-blue-600 text-white flex items-center space-x-1.5 transition';
-
-            if (mode === 'whiteboard') {
-                resizeCanvasToContainer('whiteboard-canvas');
-                redrawCanvasHistory('whiteboard-canvas', wbHistory);
-            }
-            if (shouldBroadcast && (liveSyncEnabled || myRole === 'teacher')) {
-                broadcastEvent({ type: 'MODE_SWITCH', mode });
-            }
-        }
-
-        function toggleFollowSync() {
-            liveSyncEnabled = !liveSyncEnabled;
-            const btn = document.getElementById('sync-toggle-btn');
-            if (liveSyncEnabled) {
-                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium';
-                btn.innerHTML = `<span class="relative w-2 h-2 rounded-full bg-emerald-400 live-dot"></span><span class="hidden md:inline">Live Sync ON</span>`;
-                showToast('Live Sync enabled');
-            } else {
-                btn.className = 'flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-xs font-medium';
-                btn.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-500"></span><span class="hidden md:inline">Sync Paused</span>`;
-                showToast('Live Sync paused for your view');
-            }
-        }
-
-        // ==================== COLLABORATIVE WHITEBOARD & SCREEN ANNOTATIONS ====================
-        let wbColor = '#0f172a';
-        let wbSize = 3;
-        let annotateColor = '#ef4444';
-        let isAnnotatingScreen = false;
-        let remoteAnnotationVisible = false;
-        let wbHistory = [];
-        let annoHistory = [];
-
-        function pushHistorySegment(arr, seg, maxLen) {
-            arr.push({ x0: seg.x0, y0: seg.y0, x1: seg.x1, y1: seg.y1, color: seg.color, size: seg.size });
-            if (arr.length > maxLen) arr.splice(0, arr.length - maxLen);
-        }
-
-        function redrawCanvasHistory(canvasId, history) {
-            const canvas = document.getElementById(canvasId);
-            if (!canvas) return;
-            const ctx = canvas.getContext('2d');
-            if (canvas.width === 0) resizeCanvasToContainer(canvasId);
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            for (const s of history) {
-                drawLineOnCanvas(canvasId, s.x0, s.y0, s.x1, s.y1, s.color, s.size);
-            }
-        }
-
-        function applyAnnotationCanvasVisibility() {
-            const canvas = document.getElementById('screen-annotation-canvas');
-            const toolbar = document.getElementById('annotation-toolbar');
-            const btn = document.getElementById('annotate-overlay-btn');
-            if (!canvas) return;
-            const show = isAnnotatingScreen || remoteAnnotationVisible;
-            canvas.classList.toggle('hidden', !show);
-            // Only capture pointer clicks when THIS user has Annotate toggled ON
-            canvas.style.pointerEvents = isAnnotatingScreen ? 'auto' : 'none';
-            if (toolbar) toolbar.classList.toggle('hidden', !isAnnotatingScreen);
-            if (btn) btn.classList.toggle('bg-rose-50', isAnnotatingScreen);
-            if (btn) btn.classList.toggle('border-rose-400', isAnnotatingScreen);
-            if (btn) btn.classList.toggle('text-rose-700', isAnnotatingScreen);
-            if (show) {
-                resizeCanvasToContainer('screen-annotation-canvas');
-                redrawCanvasHistory('screen-annotation-canvas', annoHistory);
-            }
-        }
-
-        function initCanvases() {
-            setupDrawableCanvas('whiteboard-canvas', () => ({ color: wbColor, size: wbSize }), 'WB_STROKE', wbHistory, 6000);
-            setupDrawableCanvas('screen-annotation-canvas', () => ({ color: annotateColor, size: 4 }), 'ANNOTATE_STROKE', annoHistory, 4000);
-            window.addEventListener('resize', () => {
-                resizeCanvasToContainer('whiteboard-canvas');
-                redrawCanvasHistory('whiteboard-canvas', wbHistory);
-                resizeCanvasToContainer('screen-annotation-canvas');
-                redrawCanvasHistory('screen-annotation-canvas', annoHistory);
-            });
-        }
-
-        function resizeCanvasToContainer(canvasId) {
-            const canvas = document.getElementById(canvasId);
-            if (!canvas || !canvas.parentElement) return;
-            const rect = canvas.parentElement.getBoundingClientRect();
-            if (rect.width > 0 && rect.height > 0) {
-                canvas.width = rect.width;
-                canvas.height = rect.height;
-            }
-        }
-
-        function setupDrawableCanvas(canvasId, getStyleFn, eventType, historyArr, maxLen) {
-            const canvas = document.getElementById(canvasId);
-            let drawing = false;
-            let lastNormX = 0;
-            let lastNormY = 0;
-
-            const getNormCoords = (e) => {
-                const rect = canvas.getBoundingClientRect();
-                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-                return {
-                    x: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
-                    y: Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)))
-                };
-            };
-
-            const startDraw = (e) => {
-                if (e.button !== undefined && e.button !== 0) return;
-                drawing = true;
-                if (canvas.setPointerCapture && e.pointerId !== undefined) {
-                    try { canvas.setPointerCapture(e.pointerId); } catch {}
-                }
-                const pos = getNormCoords(e);
-                lastNormX = pos.x;
-                lastNormY = pos.y;
-            };
-
-            const moveDraw = (e) => {
-                if (!drawing) return;
-                if (e.cancelable) e.preventDefault();
-                const pos = getNormCoords(e);
-                const style = getStyleFn();
-                const seg = {
-                    type: eventType,
-                    x0: lastNormX,
-                    y0: lastNormY,
-                    x1: pos.x,
-                    y1: pos.y,
-                    color: style.color,
-                    size: style.size
-                };
-
-                pushHistorySegment(historyArr, seg, maxLen);
-                drawLineOnCanvas(canvasId, seg.x0, seg.y0, seg.x1, seg.y1, seg.color, seg.size);
-                broadcastEvent(seg);
-
-                lastNormX = pos.x;
-                lastNormY = pos.y;
-            };
-
-            const endDraw = () => { drawing = false; };
-
-            canvas.addEventListener('pointerdown', startDraw);
-            canvas.addEventListener('pointermove', moveDraw);
-            window.addEventListener('pointerup', endDraw);
-            window.addEventListener('pointercancel', endDraw);
-        }
-
-        function drawLineOnCanvas(canvasId, x0, y0, x1, y1, color, size) {
-            const canvas = document.getElementById(canvasId);
-            if (!canvas) return;
-            if (canvas.width === 0) resizeCanvasToContainer(canvasId);
-            const ctx = canvas.getContext('2d');
-            ctx.beginPath();
-            ctx.moveTo(x0 * canvas.width, y0 * canvas.height);
-            ctx.lineTo(x1 * canvas.width, y1 * canvas.height);
-            ctx.strokeStyle = color;
-            ctx.lineWidth = size;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-        }
-
-        function setWbColor(color, size = 3) {
-            wbColor = color;
-            wbSize = size;
-        }
-
-        function clearWhiteboard(shouldBroadcast = true) {
-            wbHistory = [];
-            const canvas = document.getElementById('whiteboard-canvas');
-            if (canvas) {
-                const ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-            }
-            if (shouldBroadcast) broadcastEvent({ type: 'WB_CLEAR' });
-        }
-
-        function toggleScreenAnnotate() {
-            isAnnotatingScreen = !isAnnotatingScreen;
-            applyAnnotationCanvasVisibility();
-            broadcastEvent({ type: 'ANNOTATE_TOGGLE', active: isAnnotatingScreen });
-            if (isAnnotatingScreen) {
-                showToast('Screen Annotation ON — partner sees every stroke live!');
-            }
-        }
-
-        function setAnnotationColor(color) {
-            annotateColor = color;
-        }
-
-        function clearAnnotationCanvas(shouldBroadcast = true) {
-            annoHistory = [];
-            const canvas = document.getElementById('screen-annotation-canvas');
-            if (canvas) {
-                const ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-            }
-            if (shouldBroadcast) broadcastEvent({ type: 'ANNOTATE_CLEAR' });
-        }
-
-        // ==================== LIVE REMOTE CURSORS ====================
-        let lastCursorSent = 0;
-        document.getElementById('stage-container').addEventListener('mousemove', (e) => {
-            const now = Date.now();
-            if (now - lastCursorSent < 75 || !roomCode) return;
-            lastCursorSent = now;
-
-            const rect = e.currentTarget.getBoundingClientRect();
-            const x = (e.clientX - rect.left) / rect.width;
-            const y = (e.clientY - rect.top) / rect.height;
-            broadcastEvent({ type: 'CURSOR', x, y });
-        });
-
-        function renderRemoteCursor(senderId, name, role, normX, normY) {
-            const layer = document.getElementById('remote-cursors-layer');
-            const safeId = `cursor-${String(senderId || '').replace(/[^a-zA-Z0-9_-]/g, '')}`;
-            let cursorEl = document.getElementById(safeId);
-            if (!cursorEl) {
-                cursorEl = document.createElement('div');
-                cursorEl.id = safeId;
-                cursorEl.className = 'absolute transition-all duration-75 flex items-start space-x-1 pointer-events-none';
-                const badgeColor = role === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600';
-                const icon = document.createElement('i');
-                icon.className = `fa-solid fa-arrow-pointer text-sm ${role === 'teacher' ? 'text-blue-600' : 'text-emerald-600'} drop-shadow`;
-                const label = document.createElement('span');
-                label.className = `${badgeColor} text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow whitespace-nowrap`;
-                label.textContent = String(name || role || 'Peer').slice(0, 28);
-                cursorEl.appendChild(icon);
-                cursorEl.appendChild(label);
-                layer.appendChild(cursorEl);
-            }
-            cursorEl.style.left = `${Math.max(0, Math.min(1, Number(normX) || 0)) * 100}%`;
-            cursorEl.style.top = `${Math.max(0, Math.min(1, Number(normY) || 0)) * 100}%`;
-        }
-
-        // ==================== LIVE DOC, CHAT & REACTIONS ====================
-        let docSyncTimeout = null;
-        function handleDocInput() {
-            saveSessionToBrowser();
-            clearTimeout(docSyncTimeout);
-            docSyncTimeout = setTimeout(() => {
-                broadcastEvent({
-                    type: 'DOC_UPDATE',
-                    text: document.getElementById('shared-doc-editor').value
-                });
-            }, 150);
-        }
-
-        function copySharedDoc() {
-            const editor = document.getElementById('shared-doc-editor');
-            editor.select();
-            document.execCommand('copy');
-            showToast('Shared notes copied to clipboard!');
-        }
-
-        function renderParticipants() {
-            const list = document.getElementById('participants-list');
-            list.innerHTML = '';
-            participants.forEach((info) => {
-                const isTeacher = info.role === 'teacher';
-                list.innerHTML += `
-                    <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                        isTeacher ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
-                    }">
-                        <span class="w-1.5 h-1.5 rounded-full ${isTeacher ? 'bg-blue-600' : 'bg-emerald-600'}"></span>
-                        <span>${info.name}</span>
-                    </span>
-                `;
-            });
-        }
-
-        function handleChatSubmit(e) {
-            e.preventDefault();
-            const input = document.getElementById('chat-input');
-            const text = input.value.trim();
-            if (!text) return;
-
-            appendChatMessage(myName, text, myRole, true);
-            broadcastEvent({ type: 'CHAT', text });
-            input.value = '';
-        }
-
-        function appendChatMessage(sender, text, role, isMe = false) {
-            const feed = document.getElementById('chat-messages');
-            const div = document.createElement('div');
-
-            if (role === 'system') {
-                div.className = 'text-center text-[11px] text-slate-400 bg-slate-100 py-1 px-2.5 rounded-full mx-auto w-fit';
-                div.textContent = text;
-            } else {
-                const urlRegex = /(https?:\/\/[^\s]+)/g;
-                const formattedText = text.replace(urlRegex, (url) =>
-                    `<a href="#" onclick="navigateActiveTab('${url}', 'Shared Link'); return false;" class="underline font-semibold break-all">${url}</a>`
-                );
-
-                div.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
-                div.innerHTML = `
-                    <span class="text-[10px] font-semibold text-slate-400 mb-0.5 px-1">${sender} • ${role === 'teacher' ? 'Teacher' : 'Student'}</span>
-                    <div class="px-3 py-2 rounded-2xl text-xs max-w-[85%] leading-relaxed ${
-                        isMe ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-slate-100 text-slate-800 rounded-bl-xs'
-                    }">
-                        ${formattedText}
-                    </div>
-                `;
-            }
-
-            feed.appendChild(div);
-            feed.scrollTop = feed.scrollHeight;
-        }
-
-        function sendReaction(emoji) {
-            showFloatingReaction(myName, emoji);
-            appendChatMessage(myName, `reacted ${emoji}`, myRole, true);
-            broadcastEvent({ type: 'REACTION', emoji });
-        }
-
-        function showFloatingReaction(sender, emoji) {
-            const stage = document.getElementById('stage-container');
-            const badge = document.createElement('div');
-            badge.className = 'fixed bottom-20 right-10 z-50 bg-white border border-slate-200 shadow-xl px-4 py-2 rounded-full text-sm font-bold flex items-center space-x-2 animate-bounce';
-            badge.innerHTML = `<span class="text-xl">${emoji}</span><span class="text-slate-700">${sender}</span>`;
-            stage.appendChild(badge);
-            setTimeout(() => badge.remove(), 2500);
-        }
-
-        function copyRoomInvite() {
-            const temp = document.createElement('input');
-            temp.value = roomCode;
-            document.body.appendChild(temp);
-            temp.select();
-            document.execCommand('copy');
-            document.body.removeChild(temp);
-            showToast(`Room Code "${roomCode}" copied! Share it with your student/teacher.`);
-        }
-
-        function toggleSidebar() {
-            const sb = document.getElementById('collab-sidebar');
-            sb.classList.toggle('hidden');
-            sb.classList.toggle('flex');
-        }
-
-        function showToast(msg) {
-            const t = document.getElementById('toast');
-            t.textContent = msg;
-            t.classList.remove('hidden');
-            setTimeout(() => t.classList.add('hidden'), 2600);
-        }
-
-        // ==================== CORE ROOM STATE, SESSION PERSISTENCE & LOBBY ====================
-        let clientId = sessionStorage.getItem('cobrowser_client_id') || ('user-' + Math.random().toString(36).slice(2, 9));
-        sessionStorage.setItem('cobrowser_client_id', clientId);
-
-        let roomCode = '';
-        let myName = '';
-        let myRole = 'teacher';
-        let liveSyncEnabled = true;
-        let currentMode = 'web';
-        let participants = new Map();
-        let sharedTabs = [{ id: 'tab-home', title: 'Launchpad', url: 'home://launchpad' }];
-        let activeTabId = 'tab-home';
-        let localChannel = null;
-        let cloudUnsubscribes = [];
-
-        function saveSessionToBrowser() {
-            if (!roomCode) return;
-            sessionStorage.setItem('cobrowser_session', JSON.stringify({
-                roomCode,
-                myName,
-                myRole,
-                currentMode,
-                sharedTabs,
-                activeTabId,
-                docText: document.getElementById('shared-doc-editor')?.value || ''
-            }));
-        }
-
-        function generateRandomRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = '';
-            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-            const input = document.getElementById('join-room-code');
-            if (input) input.value = code;
-        }
-
-        function selectRole(role) {
-            myRole = role;
-            const tBtn = document.getElementById('role-teacher');
-            const sBtn = document.getElementById('role-student');
-            if (role === 'teacher') {
-                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-            } else {
-                sBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-700 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-                tBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-slate-200 text-slate-600 hover:border-slate-300 font-semibold text-sm flex items-center justify-center space-x-2 transition';
-            }
-        }
-
-        function handleJoinRoom(e) {
-            if (e) e.preventDefault();
-            const nameVal = document.getElementById('join-name').value.trim();
-            const codeVal = document.getElementById('join-room-code').value.trim().toUpperCase();
-            if (!nameVal || !codeVal) return;
-
-            myName = nameVal;
-            roomCode = codeVal;
-            enterActiveRoom(false);
-        }
-
-        async function enterActiveRoom(isRestored = false) {
-            document.getElementById('lobby-screen').classList.add('hidden');
-            document.getElementById('header-room-code').textContent = roomCode;
-            document.getElementById('sidebar-room-badge').textContent = `#${roomCode}`;
-
-            // Clean Student Experience: Teacher holds all navigation, close, and room controls
-            const isStudent = myRole === 'student';
-            ['cobrowser-header', 'coplay-launch-strip', 'collab-sidebar', 'stop-stream-banner-btn', 'grant-control-btn'].forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.style.display = isStudent ? 'none' : '';
-            });
-            updateRemoteControlUI();
-
-            participants.set(clientId, { name: myName, role: myRole, lastSeen: Date.now() });
-            renderParticipants();
-            renderTabs();
-            loadActiveTabIntoViewport(false);
-            if (currentMode !== 'web') switchWorkspaceMode(currentMode, false);
-            saveSessionToBrowser();
-
-            // Log live CoBrowser participation to CVMS12 Student Hub
-            if (window.CVMS12Hub && window.CVMS12Hub.isAuthenticated() && !isRestored) {
-                window.CVMS12Hub.submitResult({
-                    appId: 'cobrowser',
-                    externalRef: `cobrowser:${roomCode}:${new Date().toISOString().slice(0, 13)}:${myName}`,
-                    title: `CoBrowser Live Room #${roomCode}`,
-                    topic: 'Live Collaboration',
-                    score: 100,
-                    maxScore: 100,
-                    timeSpentSec: 60,
-                    details: { roomCode, role: myRole }
-                });
-            }
-
-            // 1. Same-browser BroadcastChannel fallback
-            if (localChannel) { try { localChannel.close(); } catch {} }
-            if (typeof BroadcastChannel !== 'undefined') {
-                localChannel = new BroadcastChannel(`cobrowser_${roomCode}`);
-                localChannel.onmessage = (ev) => handleIncomingSync(ev.data);
-            }
-
-            // 2. Global Cross-Browser & Cross-OS WebRTC P2P Relay
-            initCrossBrowserWebSync();
-
-            // 3. Optional Firebase Cloud Firestore Sync
-            await cloudInitPromise;
-            if (cloudReady && db) {
-                setupFirestoreRoomSync();
-            }
-
-            broadcastEvent({ type: 'JOIN', name: myName, role: myRole });
-            if (!isRestored) {
-                appendChatMessage('System', `${myName} (${myRole}) joined room ${roomCode}`, 'system');
-            }
-        }
-
-        function setupFirestoreRoomSync() {
-            cloudUnsubscribes.forEach(unsub => { try { unsub(); } catch {} });
-            cloudUnsubscribes = [];
-
-            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode);
-            const presenceRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'participants', clientId);
-            const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'events');
-
-            setDoc(presenceRef, { name: myName, role: myRole, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
-
-            const unsubPresence = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'participants'), (snap) => {
-                snap.forEach(d => {
-                    if (d.id !== clientId) participants.set(d.id, d.data());
-                });
-                renderParticipants();
-            });
-
-            const joinTime = Date.now() - 2000;
-            const unsubEvents = onSnapshot(eventsCol, (snap) => {
-                snap.docChanges().forEach(change => {
-                    if (change.type === 'added') {
-                        const ev = change.doc.data();
-                        if (ev.clientTs && ev.clientTs >= joinTime) handleIncomingSync(ev);
-                    }
-                });
-            });
-
-            cloudUnsubscribes.push(unsubPresence, unsubEvents);
-        }
-
-        function broadcastEvent(payload) {
-            if (!roomCode) return;
-            const packet = {
-                ...payload,
-                senderId: clientId,
-                senderName: myName,
-                role: myRole,
-                clientTs: Date.now()
-            };
-
-            if (localChannel) {
-                try { localChannel.postMessage(packet); } catch {}
-            }
-
-            if (window.self !== window.top) {
-                try { window.parent.postMessage({ type: 'CB_SYNC_OUT', packet }, '*'); } catch {}
-            }
-
-            if (peerInstance && !peerInstance.destroyed) {
-                if (isHostingRoom) {
-                    studentConnections.forEach(conn => {
-                        if (conn.open) { try { conn.send(packet); } catch {} }
-                    });
-                } else if (hostConnection && hostConnection.open) {
-                    try { hostConnection.send(packet); } catch {}
-                }
-            }
-
-            if (cloudReady && db && packet.type !== 'CURSOR') {
-                const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'rooms', roomCode, 'events');
-                addDoc(eventsCol, packet).catch(() => {});
-            }
-        }
-
-        function leaveRoom() {
-            stopLiveScreenShare();
-            if (webHeartbeatTimer) { clearInterval(webHeartbeatTimer); webHeartbeatTimer = null; }
-            sessionStorage.removeItem('cobrowser_session');
-            if (peerInstance) { try { peerInstance.destroy(); } catch {} peerInstance = null; }
-            if (localChannel) { try { localChannel.close(); } catch {} localChannel = null; }
-            cloudUnsubscribes.forEach(unsub => { try { unsub(); } catch {} });
-            cloudUnsubscribes = [];
-
-            roomCode = '';
-            wbHistory = [];
-            annoHistory = [];
-            isAnnotatingScreen = false;
-            remoteAnnotationVisible = false;
-            applyAnnotationCanvasVisibility();
-            updateP2pStatusUI();
-            participants.clear();
-            document.getElementById('chat-messages').innerHTML = '<div class="text-center text-xs text-slate-400 py-2">Session started. Share links, reactions, or messages below!</div>';
-            document.getElementById('lobby-screen').classList.remove('hidden');
-            generateRandomRoomCode();
-        }
-
-        // Initialize canvases & restore session on load (URL autoJoin ALWAYS takes priority over sessionStorage!)
-        initCanvases();
-        window.addEventListener('message', (e) => {
-            const d = e.data;
-            if (!d || typeof d !== 'object') return;
-            if (d.type === 'CB_SYNC_IN' && d.packet) {
-                handleIncomingSync(d.packet);
-            } else if (d.type === 'LC_RTC_STATUS') {
-                lcBridgeLive = Boolean(d.connected);
-                updateP2pStatusUI();
-                if (lcBridgeLive) {
-                    if (myRole === 'teacher') broadcastEvent(buildRoomSyncPayload());
-                    else broadcastEvent({ type: 'SYNC_REQUEST' });
-                }
-            }
-        });
-
-        const cbParams = new URLSearchParams(window.location.search);
-        const cbAutoJoin = cbParams.get('autoJoin') === '1' && cbParams.get('room');
-        const cbEmbedded = window.self !== window.top && Boolean(cbAutoJoin);
-        (function restoreSessionOnBoot() {
-            if (cbAutoJoin) {
-                const urlRoom = String(cbParams.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
-                const urlRole = String(cbParams.get('role') || 'student').toLowerCase() === 'teacher' ? 'teacher' : 'student';
-                const urlName = String(cbParams.get('name') || (urlRole === 'teacher' ? 'Teacher' : 'Student')).trim().slice(0, 32);
-                if (urlRoom) {
-                    roomCode = urlRoom;
-                    myRole = urlRole;
-                    myName = urlName;
-                    const jn = document.getElementById('join-name');
-                    const jr = document.getElementById('join-room-code');
-                    if (jn) jn.value = myName;
-                    if (jr) jr.value = roomCode;
-                    selectRole(myRole);
-                    enterActiveRoom(false);
-                    return;
-                }
-            }
-            const savedRaw = sessionStorage.getItem('cobrowser_session');
-            if (savedRaw) {
-                try {
-                    const s = JSON.parse(savedRaw);
-                    if (s && s.roomCode && s.myName) {
-                        roomCode = s.roomCode;
-                        myName = s.myName;
-                        myRole = s.myRole || 'teacher';
-                        currentMode = s.currentMode || 'web';
-                        if (Array.isArray(s.sharedTabs) && s.sharedTabs.length > 0) sharedTabs = s.sharedTabs;
-                        if (s.activeTabId) activeTabId = s.activeTabId;
-                        if (typeof s.docText === 'string') document.getElementById('shared-doc-editor').value = s.docText;
-                        enterActiveRoom(true);
-                        return;
-                    }
-                } catch {}
-            }
-            generateRandomRoomCode();
-        })();
-
-        Object.assign(window, {
-            handleJoinRoom,
-            selectRole,
-            generateRandomRoomCode,
-            createNewTab,
-            switchTab,
-            closeTab,
-            handleAddressSubmit,
-            navigateActiveTab,
-            goToLaunchpad,
-            reloadCurrentFrame,
-            switchWorkspaceMode,
-            toggleFollowSync,
-            copyRoomInvite,
-            toggleSidebar,
-            leaveRoom,
-            toggleScreenAnnotate,
-            setAnnotationColor,
-            clearAnnotationCanvas,
-            setWbColor,
-            clearWhiteboard,
-            handleDocInput,
-            copySharedDoc,
-            handleChatSubmit,
-            sendReaction,
-            toggleLiveScreenShare,
-            stopLiveScreenShare,
-            toggleRemoteControlGrant,
-            openCoPlayGame,
-            resetCoPlayGame,
-            requestRoomSync
-        });
-    </script>
-    <script src="https://cvms12.github.io/student-dashboard/sdk/platform-sdk.js?v=20261227e"></script>
-    <script>
-      const _cbUrlP = new URLSearchParams(window.location.search);
-      const _cbIsEmbeddedAuto = window.self !== window.top && _cbUrlP.get('autoJoin') === '1' && Boolean(_cbUrlP.get('room'));
-      if (window.CVMS12Hub && !_cbIsEmbeddedAuto) {
-        window.CVMS12Hub.requireLogin({ appId: 'cobrowser' }).then((u) => {
-          if (!u) return;
-          window.CVMS12Hub.mountBadge({ appId: 'cobrowser' });
-          const nameInput = document.getElementById('join-name');
-          if (nameInput && !nameInput.value) nameInput.value = u.fullName || '';
-          if (window.CVMS12Hub.isTeacher() && typeof window.selectRole === 'function') {
-            window.selectRole('teacher');
+        bar.appendChild(wrap);
+      });
+    }
+
+    function loadActiveTab(shouldBroadcast = false) {
+      const tab = state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+      if (!tab) return;
+      const urlInput = document.getElementById('urlInput');
+      const launchpad = document.getElementById('launchpadView');
+      const coplay = document.getElementById('coplayView');
+      const iframeWrap = document.getElementById('iframeWrap');
+      const frame = document.getElementById('webFrame');
+      const ext = document.getElementById('externalLink');
+
+      if (tab.url === 'home://launchpad') {
+        if (urlInput) urlInput.value = '';
+        launchpad.classList.remove('hidden');
+        coplay.classList.add('hidden');
+        iframeWrap.classList.add('hidden');
+        frame.src = 'about:blank';
+      } else if (tab.url === 'game://chess' || tab.url === 'game://tictactoe') {
+        if (urlInput) urlInput.value = '';
+        launchpad.classList.add('hidden');
+        iframeWrap.classList.add('hidden');
+        coplay.classList.remove('hidden');
+        state.coplayType = tab.url === 'game://chess' ? 'chess' : 'tictactoe';
+        renderCoPlay();
+      } else {
+        if (urlInput) urlInput.value = tab.url;
+        if (ext) ext.href = tab.url;
+        launchpad.classList.add('hidden');
+        coplay.classList.add('hidden');
+        iframeWrap.classList.remove('hidden');
+        if (frame.src !== tab.url) frame.src = tab.url;
+      }
+
+      if (shouldBroadcast && isTeacher) {
+        broadcast({ type: 'NAVIGATE', tabs: state.tabs, activeTabId: state.activeTabId });
+      }
+    }
+
+    function navigateTab(url, title) {
+      if (!isTeacher) return;
+      const tab = state.tabs.find((t) => t.id === state.activeTabId);
+      if (tab) {
+        tab.url = url;
+        tab.title = title || url;
+      }
+      if (state.mode !== 'web') switchMode('web', false);
+      renderTabs();
+      loadActiveTab(true);
+    }
+
+    function switchMode(mode, shouldBroadcast = true) {
+      state.mode = mode;
+      ['web', 'whiteboard', 'notes'].forEach((m) => {
+        document.getElementById(`view-${m}`).classList.toggle('hidden', m !== mode);
+      });
+      document.querySelectorAll('.mode-btn').forEach((b) => {
+        const active = b.dataset.mode === mode;
+        b.className = `mode-btn px-2.5 py-1 rounded-lg ${active ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'}`;
+      });
+      if (mode === 'whiteboard') resizeCanvas('wbCanvas', state.wbHistory);
+      if (shouldBroadcast && isTeacher) broadcast({ type: 'MODE', mode });
+    }
+
+    // ==================== CO-PLAY CHESS & TIC-TAC-TOE ====================
+    function openCoPlay(type) {
+      if (!isTeacher) return;
+      state.coplayType = type;
+      state.selectedCell = null;
+      if (type === 'chess') {
+        state.chessBoard = INITIAL_CHESS.map((r) => [...r]);
+        state.chessTurn = 'w';
+        navigateTab('game://chess', 'Chess');
+      } else {
+        state.tttBoard = Array(9).fill('');
+        state.tttTurn = 'X';
+        navigateTab('game://tictactoe', 'Tic-Tac-Toe');
+      }
+      broadcast({ type: 'COPLAY', coplay: { type: state.coplayType, chessBoard: state.chessBoard, chessTurn: state.chessTurn, tttBoard: state.tttBoard, tttTurn: state.tttTurn } });
+    }
+
+    function renderCoPlay() {
+      const grid = document.getElementById('coplayGrid');
+      const title = document.getElementById('coplayTitle');
+      const status = document.getElementById('coplayStatus');
+      document.getElementById('btnResetCoplay').classList.toggle('hidden', !isTeacher);
+
+      if (state.coplayType === 'chess') {
+        if (!state.chessBoard.length) state.chessBoard = INITIAL_CHESS.map((r) => [...r]);
+        title.textContent = 'Co-Play Chess';
+        status.textContent = state.chessTurn === 'w' ? "White's Turn (♙)" : "Black's Turn (♟)";
+        grid.className = 'grid grid-cols-8 border-2 border-slate-800 rounded-xl overflow-hidden w-72 h-72 sm:w-80 sm:h-80 shadow-md';
+        grid.innerHTML = '';
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const cell = document.createElement('button');
+            cell.type = 'button';
+            const dark = (r + c) % 2 === 1;
+            const sel = state.selectedCell && state.selectedCell[0] === r && state.selectedCell[1] === c;
+            cell.className = `flex items-center justify-center text-2xl sm:text-3xl ${sel ? 'bg-amber-300' : (dark ? 'bg-amber-700/80' : 'bg-amber-50')}`;
+            cell.textContent = state.chessBoard[r][c] || '';
+            cell.onclick = () => handleChessClick(r, c);
+            grid.appendChild(cell);
           }
+        }
+      } else {
+        title.textContent = 'Co-Play Tic-Tac-Toe';
+        status.textContent = `Turn: ${state.tttTurn}`;
+        grid.className = 'grid grid-cols-3 gap-2 w-60 h-60';
+        grid.innerHTML = '';
+        state.tttBoard.forEach((val, idx) => {
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = 'rounded-xl bg-white border-2 border-slate-300 hover:border-purple-500 text-3xl font-extrabold flex items-center justify-center shadow-xs';
+          cell.textContent = val;
+          cell.onclick = () => handleTttClick(idx);
+          grid.appendChild(cell);
         });
       }
-    </script>
+    }
+
+    function handleChessClick(r, c) {
+      if (!isTeacher && !state.remoteControlGranted) return;
+      const piece = state.chessBoard[r][c];
+      if (!state.selectedCell) {
+        if (!piece) return;
+        state.selectedCell = [r, c];
+        renderCoPlay();
+      } else {
+        const [sr, sc] = state.selectedCell;
+        if (sr !== r || sc !== c) {
+          state.chessBoard[r][c] = state.chessBoard[sr][sc];
+          state.chessBoard[sr][sc] = '';
+          state.chessTurn = state.chessTurn === 'w' ? 'b' : 'w';
+        }
+        state.selectedCell = null;
+        renderCoPlay();
+        broadcast({ type: 'COPLAY', coplay: { type: 'chess', chessBoard: state.chessBoard, chessTurn: state.chessTurn } });
+      }
+    }
+
+    function handleTttClick(idx) {
+      if (!isTeacher && !state.remoteControlGranted) return;
+      if (state.tttBoard[idx]) return;
+      state.tttBoard[idx] = state.tttTurn;
+      state.tttTurn = state.tttTurn === 'X' ? 'O' : 'X';
+      renderCoPlay();
+      broadcast({ type: 'COPLAY', coplay: { type: 'tictactoe', tttBoard: state.tttBoard, tttTurn: state.tttTurn } });
+    }
+
+    // ==================== WHITEBOARD & ANNOTATION CANVASES ====================
+    function resizeCanvas(id, history) {
+      const c = document.getElementById(id);
+      if (!c || !c.parentElement) return;
+      c.width = c.parentElement.clientWidth;
+      c.height = c.parentElement.clientHeight;
+      redrawCanvas(id, history);
+    }
+
+    function redrawCanvas(id, history) {
+      const c = document.getElementById(id);
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const seg of history) {
+        ctx.strokeStyle = seg.color;
+        ctx.lineWidth = seg.size;
+        ctx.beginPath();
+        ctx.moveTo(seg.x0 * c.width, seg.y0 * c.height);
+        ctx.lineTo(seg.x1 * c.width, seg.y1 * c.height);
+        ctx.stroke();
+      }
+    }
+
+    function setupCanvasDraw(id, history, getStyle, eventType) {
+      const c = document.getElementById(id);
+      if (!c) return;
+      let drawing = false, lastX = 0, lastY = 0;
+      const norm = (e) => {
+        const r = c.getBoundingClientRect();
+        return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+      };
+      c.addEventListener('pointerdown', (e) => {
+        if (!isTeacher && !state.remoteControlGranted) return;
+        drawing = true;
+        [lastX, lastY] = norm(e);
+      });
+      c.addEventListener('pointermove', (e) => {
+        if (!drawing) return;
+        const [x, y] = norm(e);
+        const { color, size } = getStyle();
+        const seg = { x0: lastX, y0: lastY, x1: x, y1: y, color, size };
+        history.push(seg);
+        redrawCanvas(id, history);
+        broadcast({ type: eventType, seg });
+        lastX = x; lastY = y;
+      });
+      window.addEventListener('pointerup', () => { drawing = false; });
+    }
+
+    function setAnnoColor(col) { state.annoColor = col; }
+    function setWbColor(col, sz) { state.wbColor = col; state.wbSize = sz; }
+    function clearAnno(shouldBroadcast = false) {
+      state.annoHistory = [];
+      redrawCanvas('annoCanvas', state.annoHistory);
+      if (shouldBroadcast) broadcast({ type: 'ANNO_CLEAR' });
+    }
+
+    // ==================== SYNC HANDLER ====================
+    function handleSync(msg) {
+      if (!msg || typeof msg !== 'object' || msg.senderId === clientId) return;
+      state.bridgeConnected = true;
+      updateSyncPill();
+
+      switch (msg.type) {
+        case 'SYNC_REQUEST':
+          if (isTeacher) broadcast(buildSyncState());
+          break;
+        case 'SYNC_STATE':
+          if (isTeacher) return;
+          if (Array.isArray(msg.tabs) && msg.tabs.length) state.tabs = msg.tabs;
+          if (msg.activeTabId) state.activeTabId = msg.activeTabId;
+          if (msg.mode) switchMode(msg.mode, false);
+          if (typeof msg.remoteControlGranted === 'boolean') {
+            state.remoteControlGranted = msg.remoteControlGranted;
+            updateControlUI();
+          }
+          if (typeof msg.annotating === 'boolean') {
+            state.annotating = msg.annotating;
+            document.getElementById('annoCanvas').classList.toggle('hidden', !state.annotating);
+            if (state.annotating) resizeCanvas('annoCanvas', state.annoHistory);
+          }
+          if (typeof msg.docText === 'string') {
+            state.docText = msg.docText;
+            document.getElementById('docEditor').value = msg.docText;
+          }
+          if (Array.isArray(msg.wbHistory)) {
+            state.wbHistory = msg.wbHistory;
+            redrawCanvas('wbCanvas', state.wbHistory);
+          }
+          if (Array.isArray(msg.annoHistory)) {
+            state.annoHistory = msg.annoHistory;
+            redrawCanvas('annoCanvas', state.annoHistory);
+          }
+          if (msg.coplay) {
+            state.coplayType = msg.coplay.type || 'chess';
+            if (msg.coplay.chessBoard) state.chessBoard = msg.coplay.chessBoard;
+            if (msg.coplay.chessTurn) state.chessTurn = msg.coplay.chessTurn;
+            if (msg.coplay.tttBoard) state.tttBoard = msg.coplay.tttBoard;
+            if (msg.coplay.tttTurn) state.tttTurn = msg.coplay.tttTurn;
+          }
+          loadActiveTab(false);
+          break;
+        case 'NAVIGATE':
+          if (isTeacher) return;
+          if (Array.isArray(msg.tabs)) state.tabs = msg.tabs;
+          if (msg.activeTabId) state.activeTabId = msg.activeTabId;
+          loadActiveTab(false);
+          break;
+        case 'MODE':
+          if (!isTeacher) switchMode(msg.mode, false);
+          break;
+        case 'REMOTE_CONTROL_TOGGLE':
+          state.remoteControlGranted = Boolean(msg.granted);
+          updateControlUI();
+          break;
+        case 'COPLAY':
+          if (msg.coplay) {
+            state.coplayType = msg.coplay.type || state.coplayType;
+            if (msg.coplay.chessBoard) state.chessBoard = msg.coplay.chessBoard;
+            if (msg.coplay.chessTurn) state.chessTurn = msg.coplay.chessTurn;
+            if (msg.coplay.tttBoard) state.tttBoard = msg.coplay.tttBoard;
+            if (msg.coplay.tttTurn) state.tttTurn = msg.coplay.tttTurn;
+            renderCoPlay();
+          }
+          break;
+        case 'WB_SEG':
+          if (msg.seg) { state.wbHistory.push(msg.seg); redrawCanvas('wbCanvas', state.wbHistory); }
+          break;
+        case 'WB_CLEAR':
+          state.wbHistory = []; redrawCanvas('wbCanvas', state.wbHistory);
+          break;
+        case 'ANNO_TOGGLE':
+          if (!isTeacher) {
+            state.annotating = Boolean(msg.annotating);
+            document.getElementById('annoCanvas').classList.toggle('hidden', !state.annotating);
+            if (state.annotating) resizeCanvas('annoCanvas', state.annoHistory);
+          }
+          break;
+        case 'ANNO_SEG':
+          if (msg.seg) { state.annoHistory.push(msg.seg); redrawCanvas('annoCanvas', state.annoHistory); }
+          break;
+        case 'ANNO_CLEAR':
+          clearAnno(false);
+          break;
+        case 'DOC_TEXT':
+          state.docText = msg.text || '';
+          document.getElementById('docEditor').value = state.docText;
+          break;
+      }
+    }
+
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'CB_SYNC_IN' && d.packet) {
+        handleSync(d.packet);
+      } else if (d.type === 'LC_RTC_STATUS') {
+        state.bridgeConnected = Boolean(d.connected);
+        updateSyncPill();
+        if (state.bridgeConnected) {
+          if (isTeacher) broadcast(buildSyncState());
+          else broadcast({ type: 'SYNC_REQUEST' });
+        }
+      }
+    });
+
+    // ==================== EVENT WIRING ====================
+    document.getElementById('btnNewTab').onclick = () => {
+      if (!isTeacher) return;
+      const t = { id: 'tab-' + Date.now(), title: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Main_Page' };
+      state.tabs.push(t);
+      state.activeTabId = t.id;
+      renderTabs();
+      loadActiveTab(true);
+    };
+
+    document.getElementById('btnHome').onclick = () => navigateTab('home://launchpad', 'Home');
+    document.getElementById('btnReload').onclick = () => {
+      const f = document.getElementById('webFrame');
+      if (f && f.src && f.src !== 'about:blank') f.src = f.src;
+    };
+
+    document.getElementById('urlForm').onsubmit = (e) => {
+      e.preventDefault();
+      if (!isTeacher) return;
+      let raw = document.getElementById('urlInput').value.trim();
+      if (!raw) return;
+      let url = raw;
+      if (!/^https?:\/\//i.test(raw)) {
+        url = raw.includes('.') && !raw.includes(' ')
+          ? `https://${raw}`
+          : `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}`;
+      }
+      let title = raw;
+      try { title = new URL(url).hostname.replace(/^www\./, ''); } catch {}
+      navigateTab(url, title);
+    };
+
+    document.querySelectorAll('.mode-btn').forEach((b) => {
+      b.onclick = () => { if (isTeacher) switchMode(b.dataset.mode, true); };
+    });
+
+    document.getElementById('btnRemoteCtrl').onclick = () => {
+      if (!isTeacher) return;
+      state.remoteControlGranted = !state.remoteControlGranted;
+      updateControlUI();
+      broadcast({ type: 'REMOTE_CONTROL_TOGGLE', granted: state.remoteControlGranted });
+    };
+
+    document.getElementById('btnResetCoplay').onclick = () => {
+      if (isTeacher) openCoPlay(state.coplayType);
+    };
+
+    document.getElementById('btnAnnotate').onclick = () => {
+      if (!isTeacher) return;
+      state.annotating = !state.annotating;
+      document.getElementById('annoCanvas').classList.toggle('hidden', !state.annotating);
+      document.getElementById('annoToolbar').classList.toggle('hidden', !state.annotating);
+      if (state.annotating) resizeCanvas('annoCanvas', state.annoHistory);
+      broadcast({ type: 'ANNO_TOGGLE', annotating: state.annotating });
+    };
+    document.getElementById('btnCloseAnno').onclick = () => document.getElementById('btnAnnotate').click();
+
+    document.getElementById('btnClearWb').onclick = () => {
+      if (!isTeacher) return;
+      state.wbHistory = [];
+      redrawCanvas('wbCanvas', state.wbHistory);
+      broadcast({ type: 'WB_CLEAR' });
+    };
+
+    document.getElementById('docEditor').addEventListener('input', (e) => {
+      if (!isTeacher && !state.remoteControlGranted) return;
+      state.docText = e.target.value;
+      broadcast({ type: 'DOC_TEXT', text: state.docText });
+    });
+
+    setupCanvasDraw('wbCanvas', state.wbHistory, () => ({ color: state.wbColor, size: state.wbSize }), 'WB_SEG');
+    setupCanvasDraw('annoCanvas', state.annoHistory, () => ({ color: state.annoColor, size: 4 }), 'ANNO_SEG');
+
+    window.addEventListener('resize', () => {
+      if (state.mode === 'whiteboard') resizeCanvas('wbCanvas', state.wbHistory);
+      if (state.annotating) resizeCanvas('annoCanvas', state.annoHistory);
+    });
+
+    // Boot
+    (function init() {
+      if (isTeacher) {
+        document.getElementById('teacherHeader').classList.remove('hidden');
+        renderTabs();
+      } else {
+        document.getElementById('launchpadSub').textContent = 'Your teacher will open a shared webpage or activity here.';
+        document.getElementById('launchpadCards').classList.add('hidden');
+        document.getElementById('wbToolbar').classList.add('hidden');
+      }
+      updateControlUI();
+      updateSyncPill();
+      loadActiveTab(false);
+      if (!isTeacher) broadcast({ type: 'SYNC_REQUEST' });
+    })();
+  </script>
 </body>
 </html>
