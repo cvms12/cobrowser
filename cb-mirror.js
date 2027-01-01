@@ -67,6 +67,7 @@
 
   document.addEventListener('click', (e) => {
     if (replaying || e.isTrusted === false) return;
+    if (e.target && e.target.closest && e.target.closest('[data-cb-no-click]')) return;
     const target = e.target.closest('button, a, [onclick], [data-nav], input, select, textarea, label, [data-key]') || e.target;
     const selector = getSelector(target);
     if (selector) postEv({ kind: 'click', selector });

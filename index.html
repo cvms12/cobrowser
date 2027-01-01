@@ -372,7 +372,19 @@
         launchpad.classList.add('hidden');
         coplay.classList.add('hidden');
         iframeWrap.classList.remove('hidden');
-        if (frame.src !== tab.url) frame.src = tab.url;
+        if (frame.src !== tab.url) {
+          state.webFrameLoaded = false;
+          state.pendingInnerEvents = [];
+          frame.onload = () => {
+            state.webFrameLoaded = true;
+            const q = state.pendingInnerEvents || [];
+            state.pendingInnerEvents = [];
+            q.forEach((ev) => {
+              try { frame.contentWindow.postMessage({ type: 'CB_INNER_IN', ev }, '*'); } catch {}
+            });
+          };
+          frame.src = tab.url;
+        }
       }
 
       if (shouldBroadcast && isTeacher) {
@@ -681,8 +693,12 @@
         case 'INNER_EVENT':
           if (msg.ev) {
             const wf = document.getElementById('webFrame');
-            if (wf && wf.contentWindow) {
+            if (wf && wf.contentWindow && state.webFrameLoaded !== false) {
               try { wf.contentWindow.postMessage({ type: 'CB_INNER_IN', ev: msg.ev }, '*'); } catch {}
+            } else {
+              state.pendingInnerEvents = state.pendingInnerEvents || [];
+              state.pendingInnerEvents.push(msg.ev);
+              if (state.pendingInnerEvents.length > 30) state.pendingInnerEvents.shift();
             }
           }
           break;
